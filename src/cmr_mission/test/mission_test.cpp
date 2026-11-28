@@ -41,6 +41,16 @@ void apply(Record &r, Kind k) {
   }
   auto d = reduce(r, e);
   ck(d.changed, "expected transition");
+  if (k == Kind::Cancel || k == Kind::Aborted || k == Kind::Succeeded
+      || (k == Kind::Accepted && r.state == State::Paused)) {
+    ck(d.effects.size() == 1, "transition must emit exactly one Revoke");
+    const auto &revoke = d.effects.front();
+    ck(revoke.kind == EffectKind::Revoke
+           && revoke.id == r.request.mission_id + ":" + std::to_string(d.next.version) + ":2"
+           && revoke.mission == r.request.mission_id && revoke.operation == r.operation
+           && revoke.attempt == r.attempt && revoke.uuid == d.next.uuid,
+       "Revoke retains the existing ID mapping and current attempt/UUID");
+  }
   r = d.next;
 }
 

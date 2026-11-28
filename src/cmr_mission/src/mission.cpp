@@ -61,11 +61,6 @@ Decision reduce(const Record &old, const Event &e) {
 
   // Build intentions only; Store persists them with the record before dispatch.
   auto effect = [&](EffectKind k) {
-    for (const auto &x : d.effects) {
-      if (x.kind == k) {
-        return;
-      }
-    }
     d.effects.push_back({old.request.mission_id + ":" + std::to_string(old.version + 1) + ":"
                              + std::to_string(static_cast<int>(k)),
                          old.request.mission_id, n.operation, n.attempt, n.uuid, k});
@@ -79,9 +74,6 @@ Decision reduce(const Record &old, const Event &e) {
       n.reason = why;
     }
     effect(EffectKind::Revoke);
-    if (!n.goal_terminal && !n.uuid.empty()) {
-      effect(EffectKind::CancelGoal);
-    }
     n.phase = n.goal_terminal ? Phase::StopPending : Phase::Uncertain;
   };
 
@@ -137,7 +129,7 @@ Decision reduce(const Record &old, const Event &e) {
     }
     n.uuid = e.uuid;
     if (old.state == State::Paused) {
-      effect(EffectKind::CancelGoal);
+      effect(EffectKind::Revoke);
       n.phase = Phase::Uncertain;
     } else {
       n.state = n.returning ? State::Returning : State::Navigating;
@@ -159,9 +151,10 @@ Decision reduce(const Record &old, const Event &e) {
     n.retry_eligible = e.kind == Kind::Aborted && old.pending.empty();
     n.goal_succeeded = e.kind == Kind::Succeeded;
     n.terminal_ros_ns = e.source_to_ns;
-    n.phase = Phase::StopPending;
-    effect(EffectKind::Revoke);
-    if (e.kind != Kind::Succeeded) {
+    if (n.goal_succeeded) {
+      n.phase = Phase::StopPending;
+      effect(EffectKind::Revoke);
+    } else {
       pause("FAILED");
     }
     break;

@@ -318,12 +318,8 @@ struct Store::Impl {
         auto r = decode(q.text(0));
         port->execute({"emergency-revoke", r.request.mission_id, r.operation, r.attempt, r.uuid,
                        EffectKind::Revoke});
-        if (!r.uuid.empty()) {
-          port->execute({"emergency-cancel", r.request.mission_id, r.operation, r.attempt, r.uuid,
-                         EffectKind::CancelGoal});
-        }
       }
-      std::cerr << "STORAGE_FAULT: no new send; emergency actions are NOT persisted\n";
+      std::cerr << "STORAGE_FAULT: no new send; emergency Revoke is NOT persisted\n";
     } catch (...) {
       std::cerr << "STORAGE_FAULT: emergency path unavailable\n";
     }
@@ -473,6 +469,8 @@ Store::Store(const std::string &db_path, const std::string &epoch, Port *port, H
       p->audit(r, e, d);
     }
   }
+  // Retain historical kinds and IDs. Even unfinished effects from an older process
+  // become UNCERTAIN here, before dispatch can read any INTENT rows.
   p->db.sql("UPDATE operations SET status='UNCERTAIN' WHERE status IN('INTENT','DISPATCHING')");
   {
     Stmt q(p->db, "UPDATE manager SET epoch=? WHERE singleton=1");

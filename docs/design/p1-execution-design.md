@@ -38,17 +38,17 @@ Gate 和 Observer 各是独立 OS 进程、单线程 Executor、wall tick。Gate
 4. challenge/Begin 授权后，owner 事务记录绑定并产生 SendAuthorized 意图。
 5. Port 检查匹配的新鲜 GateState 与保守剩余期限，才交原适配器发送一次。
 6. 每次 RenewLease 都来自新的 owner 事务；Port/Executor/队列有故障时不续租。
-7. Revoke 与 Action Cancel 独立。已撤销、Goal 终态、D 窗口三者齐备后，owner 再事务释放活动槽。
+7. 同一个 Revoke 驱动 Gate 撤权与精确 Action 取消。传给导航适配器的 UUID 独立于 Gate 的租约身份，导航故障也不会中断 Gate 撤权。Gate 确认后，重复 Revoke 保留该次撤权的代次和停稳窗口起点。已撤销、Goal 终态、D 窗口三者齐备后，owner 再事务释放活动槽。
 
 请求发送时间加响应 remaining_ms 是保守的本进程期限，避免将网络等待时间算成新的有效期。服务超时移除 pending future，未知 Begin 不能直接重试成新的 Goal；观察匹配 GateState 后撤销，超时/进程恢复仍保留未知槽位。
 
-数据库不能写入时，业务成功不会被虚构。原 Store 的 emergency revoke/cancel 是失效保护，明确记录为 NOT persisted 的应急动作及 stderr 原始证据，不宣称它是正常已提交业务效果。真实 Gate 仍靠独立单调租约兜底。
+数据库写入失败时，Store 锁存业务故障并向当前活动尝试发出应急 Revoke。stderr 标明此意图未持久化。真实 Gate 仍靠独立单调租约兜底。
 
 ## 资源边界
 
 | 资源 | 边界与策略 |
 |---|---|
-| Port owner→ROS 命令 | 32；溢出锁存 fault，拒绝新发送/续租，允许应急撤销/精确取消 |
+| Port owner→ROS 命令 | 32；溢出锁存 fault，拒绝新发送/续租，队列有空间时允许应急 Revoke |
 | Port ROS→owner 关键事件 | 64；过载锁存，当前 context 转撤销，不能靠独立续租保活 |
 | Gate RPC pending | ≤8，250ms 期限；移除未完成请求，不无限保留 future |
 | Port context / effect 历史 | ≤64 / 4096；容量耗尽保守失败，需按恢复策略处理，不自动清历史复活 |

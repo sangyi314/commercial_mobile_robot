@@ -46,7 +46,7 @@ colcon --log-base "$CMR_P102_RUN/test-log" test --packages-select cmr_mission --
 colcon test-result --test-result-base "$CMR_P102_RUN/ros-build" --verbose
 ```
 
-CTest 覆盖纯核心、Action 关联及 ExecutionPort 容量与生命周期。下节协议矩阵另起独立 ROS 进程。
+CTest 覆盖纯核心、Action 关联及 ExecutionPort 容量与生命周期。`mission_navigation_revoke` 使用隔离 Action Server 和租约服务，核对尚未发送、迟到 Accepted、重复 Revoke、UUID 冲突、导航邮箱关闭及取消超时。下节协议矩阵另起独立 ROS 进程。
 
 ## 4. 明确隔离及零副作用预检
 
@@ -76,6 +76,8 @@ python3 -B tools/mission/run_protocol_tests.py --suite experiments/mission/actio
 ```
 
 A03 检查缺少 Action Server 时配送准入拒绝，适配器发送前 readiness 超时由 CTest 独立覆盖。A11 运行 ActionCorrelation 错身份和乱序用例，并验证 ROS 状态查询。A14 通过私有源时钟测试暂停和回退。A16/A18 用真实 SQLite 写锁建立 owner 阻塞，分别检查过载和等待中的提交遇到关闭。A19 验证错误图配置和输出目录拒绝。A20 检查域、Action、执行命名空间和时钟配置拒绝，以及 ROS 对未声明覆盖项的处理。
+
+A19 还要求重复 Action Server 触发隔离故障、整轮零 Goal 发送、收到明确的 Gate 撤权应答，以及 Mission 拒绝后续订单。协议审计按服务端日志核对每个 UUID 的取消请求至多一次。
 
 ## 6. 真实输入重放与独立审计
 

@@ -98,11 +98,13 @@ def run_matrix(args,suite,prefix,bin_dir):
   assert c.ctrl('cancel_delay',800).success
   c.submit();c.accepted();c.record_fault('delayed_cancel_terminal')
   assert c.cmd('cancel',command_id='cancel').code=='CANCEL_PENDING'
+  assert c.cmd('cancel',command_id='cancel').code=='CANCEL_PENDING'
   c.wait(lambda:c.event_count(contains='CANCEL_RESPONSE')>0)
   c.assert_slot_occupied()
   c.wait(lambda:c.event_count(18)>0)
   c.expect_state('CANCELED')
   assert c.send_count()==1 and not c.state.allowed
+  assert (c.root/'server.log').read_text().count('CANCEL_REQUEST uuid=')==1
  def A07(c):
   assert c.ctrl('reject_cancel',1).success
   c.submit();c.accepted();c.record_fault('server_rejects_exact_cancel')
@@ -121,6 +123,7 @@ def run_matrix(args,suite,prefix,bin_dir):
   c.wait(lambda:c.event_count(18)>0)
   c.expect_state('CANCELED')
   assert c.send_count()==1
+  assert (c.root/'server.log').read_text().count('CANCEL_REQUEST uuid=')==1
  def A09(c):
   assert c.ctrl('reject_cancel',1).success
   c.submit();c.accepted();c.record_fault('success_then_cancel')
@@ -305,9 +308,9 @@ def run_matrix(args,suite,prefix,bin_dir):
   c.submit()
   mission_log=c.root/'mission.log'
   c.wait(lambda:'ISOLATION_EXTRA_SERVER count=2' in mission_log.read_text())
-  c.mission.expected_exit=2
-  c.wait(lambda:c.mission.poll() is not None and not c.state.allowed,3)
-  assert c.mission.returncode==2 and 'MISSION_FATAL adapter disarmed' in mission_log.read_text()
+  # The adapter fault stays latched while ExecutionPort still gets an explicit Gate revoke ACK.
+  c.wait(lambda:c.event_count(contains='GATE_REVOKED')>0 and not c.state.allowed,3)
+  assert c.mission.poll() is None and c.cmd('submit',id='after_fault').code=='INPUT_UNQUALIFIED'
   assert c.send_count()==0 and 'SEND_CALL ' not in mission_log.read_text()
   # Store may commit the adapter rejection or owner health fault first. Both must revoke.
   with closing(sqlite3.connect(c.db)) as db:

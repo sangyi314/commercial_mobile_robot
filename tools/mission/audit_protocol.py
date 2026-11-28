@@ -23,6 +23,7 @@ def audit(root):
   assert intents>=len(requests) and active<=1
   canceled=re.findall(r'CANCEL_REQUEST uuid=([0-9a-f]{32})',server)
   assert set(canceled)<=set(requests),(case,'cancel unknown UUID')
+  assert len(canceled)==len(set(canceled)),(case,'repeated cancel for the same UUID')
   peak=[int(x) for x in re.findall(r'ACTIVE peak=(\d+)',server)];assert max(peak or [0])<=1
   cleanup=json.loads((case/'cleanup.json').read_text());assert all(x['exit']==x['expected_exit'] for x in cleanup)
   trace=json.loads((case/'trace.json').read_text())

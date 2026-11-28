@@ -33,6 +33,7 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
     Effect effect;
     NavGoalHandle::SharedPtr handle;
     std::string uuid;
+    std::string pending_revoke_uuid;
     Clock::time_point created{Clock::now()};
     Clock::time_point sent{};
     Clock::time_point cancel_time{};
@@ -146,6 +147,38 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
       emit(make_event(g, Kind::Fatal, std::string("CANCEL_UNKNOWN ") + e.what()));
     }
   }
+
+  bool check_revoke_uuid(const std::shared_ptr<Goal> &g, const std::string &requested,
+                         const std::string &known) {
+    if (requested.empty() || known.empty() || requested == known) {
+      return true;
+    }
+    fault = true;
+    emit(make_event(g, Kind::Fatal, "REVOKE_UUID_CONFLICT requested=" + requested
+                                        + " known=" + known));
+    return false;
+  }
+
+  void revoke(const std::shared_ptr<Goal> &g, const Effect &effect) {
+    if (effect.mission != g->effect.mission || effect.operation != g->effect.operation) {
+      fault = true;
+      emit(make_event(g, Kind::Fatal, "REVOKE_SCOPE_CONFLICT"));
+      return;
+    }
+    const auto &known_uuid = g->uuid.empty() ? g->pending_revoke_uuid : g->uuid;
+    if (!check_revoke_uuid(g, effect.uuid, known_uuid) || g->terminal) {
+      return;
+    }
+    if (!g->dispatched) {
+      g->terminal = true;
+      emit(make_event(g, Kind::Rejected, "NOT_SENT REVOKED"));
+      return;
+    }
+    if (!g->handle && !effect.uuid.empty()) {
+      g->pending_revoke_uuid = effect.uuid;
+    }
+    cancel(g);
+  }
 };
 
 NavigationAdapter::NavigationAdapter(rclcpp::Node::SharedPtr node, AdapterConfig config,
@@ -170,7 +203,7 @@ NavigationAdapter::~NavigationAdapter() {
 
 void NavigationAdapter::execute(const Effect &e) {
   std::lock_guard<std::mutex> lock(p->mutex);
-  if (!p->alive || p->fault) {
+  if (!p->alive || (p->fault && e.kind != EffectKind::Revoke)) {
     throw std::runtime_error("adapter disarmed");
   }
   if (p->commands.size() >= 32) {
@@ -231,7 +264,6 @@ void NavigationAdapter::tick() {
     if (!p->effects.insert(effect.id).second) {
       continue;
     }
-    auto found = p->goals.find(effect.attempt);
     if (effect.kind == EffectKind::Send) {
       if (p->fault) {
         continue;
@@ -255,16 +287,10 @@ void NavigationAdapter::tick() {
       g->effect = effect;
       g->correlation = std::make_unique<ActionCorrelation>(p->config.epoch, effect);
       p->goals[effect.attempt] = g;
-    } else if (found != p->goals.end()) {
-      auto g = found->second;
-      if (effect.kind == EffectKind::Revoke && !g->terminal) {
-          p->cancel(g);
-      } else if (effect.kind == EffectKind::CancelGoal) {
-        if (!effect.uuid.empty() && !g->uuid.empty() && effect.uuid != g->uuid) {
-          p->fault = true;
-          continue;
-        }
-        p->cancel(g);
+    } else if (effect.kind == EffectKind::Revoke) {
+      const auto found = p->goals.find(effect.attempt);
+      if (found != p->goals.end()) {
+        p->revoke(found->second, effect);
       }
     }
   }
@@ -280,9 +306,10 @@ void NavigationAdapter::tick() {
       return std::chrono::duration_cast<std::chrono::milliseconds>(now - t).count();
     };
     if (!g->dispatched) {
-      if (p->closing) {
+      if (p->closing || p->fault) {
         g->terminal = true;
-        p->emit(p->make_event(g, Kind::Rejected, "NOT_SENT SHUTDOWN"));
+        p->emit(p->make_event(g, Kind::Rejected, p->closing ? "NOT_SENT SHUTDOWN"
+                                                            : "NOT_SENT ADAPTER_FAULT"));
         continue;
       }
       if (p->client->action_server_is_ready()) {
@@ -360,7 +387,10 @@ void NavigationAdapter::tick() {
             g->uuid = uuid(handle->get_goal_id());
             g->accepted = true;
             self->correlated(g, self->make_event(g, Kind::Accepted, "ACTION_ACCEPTED"));
-            if (g->cancel_pending) {
+            const bool revoke_matches = self->check_revoke_uuid(g, g->pending_revoke_uuid, g->uuid);
+            g->pending_revoke_uuid.clear();
+            // An independent timeout still cancels the actual accepted Goal.
+            if (g->cancel_pending && (revoke_matches || g->timed_out)) {
               self->cancel(g);
             }
           }

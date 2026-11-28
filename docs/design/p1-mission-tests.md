@@ -23,7 +23,9 @@ flowchart LR
 
 `reduce`返回Decision；无I/O。终态稳定，Cancel/成功按Store处理顺序线性化。Stop只接收synthetic测试证据，要求相关epoch和推进观测范围、有效期；此模块不分析实际odom，也不声称停车。未决Goal或停止缺失时Resolve不释放槽。暂停任务的旧Send不能派发。
 
-表：missions存版本化规范Record，manager单行持活动槽，events有全局序号及每Mission唯一事件ID、身份和转换后记录，operations保存稳定effect ID和INTENT/DISPATCHING/SENT/UNCERTAIN。Record采用版本化quoted文本编码，拒绝非法格式；不是面向外部的ROS序列化协议。状态/事件/意图/槽统一提交。WAL/FULL/foreign_keys读回验证，busy上限100ms。数据库错误锁存业务故障，紧急Revoke/Cancel作为无法保证持久化的保守出口，stderr明确标识。
+表：missions存版本化规范Record，manager单行持活动槽，events有全局序号及每Mission唯一事件ID、身份和转换后记录，operations保存稳定effect ID和INTENT/DISPATCHING/SENT/UNCERTAIN。Record采用版本化quoted文本编码，拒绝非法格式。状态/事件/意图/槽统一提交。WAL/FULL/foreign_keys读回验证，busy上限100ms。数据库错误锁存业务故障并发出未持久化的应急 Revoke，stderr 明确标识。
+
+`operations.kind` 和 effect ID 中的数字取同一枚举值。Send、Revoke、SendAuthorized、RenewLease、BeginLease、ResetLease 继续使用 `0、2、3、4、5、6`。退役值 `1` 保留给历史记录。重开数据库时，已有 `INTENT`/`DISPATCHING` 沿用启动事务转为 `UNCERTAIN`，随后只派发新 `INTENT`。历史 ID、kind、已发送记录以及表结构保留原样。
 
 ## 测试入口
 
@@ -31,7 +33,7 @@ flowchart LR
 |---|---|
 | 8项mission_admission_* | 原S1，校验/语义相等/冲突/优先级/不变性 |
 | mission_state_timelines | 手写正常去返程、取消两顺序/晚接受、旧身份、目标/停止分别缺失、Stop时效/epoch、交接版本/超时、返航失败、重试预算、终态 |
-| mission_store_contract | 真实SQLite约束、RAISE(ABORT)回滚、只读、busy、损坏/未知版本、重开、第二所有者、邮箱满/关闭、旧Send资格 |
+| mission_store_contract | 真实SQLite约束、RAISE(ABORT)回滚、已接受 Goal 的应急 Revoke、历史 kind=1 重开与禁止重放、只读、busy、损坏/未知版本、第二所有者、邮箱满/关闭、旧Send资格 |
 | mission_crash_windows | Python监督真实C++Runtime子进程，管道屏障、SIGKILL、独立fsync接收文件；八窗口各保存DB和恢复结果，另尝试第二进程打开验证排他 |
 | mission_interleaving | 条件变量同时提交不同ID/相同ID/冲突内容；20固定种子×200事件，每步SQL查询槽和意图，接收端effect ID去重、终态比较；保存操作序列与状态轨迹 |
 

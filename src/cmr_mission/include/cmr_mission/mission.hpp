@@ -44,14 +44,14 @@ enum class Kind {
   ExecutionClock,
   ExecutionContext
 };
+// Persisted in operations.kind and included in effect IDs. Value 1 is retired.
 enum class EffectKind {
-  Send,
-  CancelGoal,
-  Revoke,
-  SendAuthorized,
-  RenewLease,
-  BeginLease,
-  ResetLease
+  Send = 0,
+  Revoke = 2,
+  SendAuthorized = 3,
+  RenewLease = 4,
+  BeginLease = 5,
+  ResetLease = 6
 };
 
 struct Effect {

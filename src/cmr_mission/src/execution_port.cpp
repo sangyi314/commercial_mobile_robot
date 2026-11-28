@@ -92,7 +92,7 @@ struct ExecutionPort::Impl : std::enable_shared_from_this<Impl> {
     e.epoch = config.owner;
     e.operation = c->effect.operation;
     e.attempt = c->effect.attempt;
-    e.uuid = c->effect.uuid;
+    // Gate evidence binds to the attempt and lease. The owner supplies the current Goal UUID.
     e.kind = kind;
     e.gate_epoch = c->who.gate;
     e.clock_epoch = c->clock;
@@ -408,7 +408,7 @@ bool ExecutionPort::evidence_current(const Record &r, std::uint64_t generation) 
 void ExecutionPort::execute(const Effect &e) {
   std::lock_guard<std::mutex> l(p->mutex);
   if (!p->alive || p->commands.size() >= 32
-      || (p->fault && e.kind != EffectKind::Revoke && e.kind != EffectKind::CancelGoal)) {
+      || (p->fault && e.kind != EffectKind::Revoke)) {
     p->fault = true;
     throw std::runtime_error("execution port closed/overloaded/faulted");
   }
@@ -453,78 +453,144 @@ void ExecutionPort::tick() {
     }
   }
   for (const auto &e : batch) {
-    if (e.kind == EffectKind::RenewLease) {
-      const auto context = p->contexts.find(e.attempt);
-      if (context == p->contexts.end() || context->second->cancelled) {
-        continue;
-      }
-      auto c = context->second;
-      if (e.mission != c->effect.mission || e.operation != c->effect.operation) {
-        p->fault = true;
-        throw std::runtime_error("renew effect scope");
-      }
-      const auto version = renew_effect_sequence(e);
-      if (version <= c->last_renew_version) {
-        continue;
-      }
-      c->last_renew_version = version;
-    } else if (!p->seen.insert(e.id).second) {
+
+  // 非 RenewLease 类型的 Effect 统一去重
+  if (e.kind != EffectKind::RenewLease) {
+    if (!p->seen.insert(e.id).second) {
       continue;
     }
+
     if (p->seen.size() > 4096) {
       p->fault = true;
       throw std::runtime_error("execution effect capacity");
     }
-    if (e.kind == EffectKind::Send) {
-      if (p->closing || p->fault) {
-        continue;
-      }
-      if (p->contexts.size() >= 64) {
-        p->fault = true;
-        throw std::runtime_error("execution context capacity; restart under recovery policy");
-      }
-      auto c = std::make_shared<Impl::Context>();
-      c->effect = e;
-      c->who = {p->config.run, "", p->config.owner, e.mission, e.operation, e.attempt};
-      p->contexts[e.attempt] = c;
-      continue;
-    }
+  }
+
+  // 除 Send 外，其他 Effect 都需要已有的 Context
+  std::shared_ptr<Impl::Context> c;
+
+  if (e.kind != EffectKind::Send) {
     auto it = p->contexts.find(e.attempt);
+
     if (it == p->contexts.end()) {
       continue;
     }
-    auto c = it->second;
-    if (!e.uuid.empty()) {
-      c->effect.uuid = e.uuid;
+
+    c = it->second;
+  }
+
+  switch (e.kind) {
+
+    case EffectKind::Send: {
+      if (p->closing || p->fault) {
+        continue;
+      }
+
+      if (p->contexts.size() >= 64) {
+        p->fault = true;
+        throw std::runtime_error(
+            "execution context capacity; restart under recovery policy");
+      }
+
+      c = std::make_shared<Impl::Context>();
+      c->effect = e;
+      c->who = {
+          p->config.run,
+          "",
+          p->config.owner,
+          e.mission,
+          e.operation,
+          e.attempt
+      };
+
+      p->contexts[e.attempt] = c;
+      break;
     }
-    if (e.kind == EffectKind::ResetLease) {
-      c->cancelled = true;
-      c->stage = "RESET";
-      p->reset_pending = true;
-    } else if (e.kind == EffectKind::BeginLease) {
-      c->stage = c->cancelled ? "REVOKE" : "BEGIN";
-    } else if (e.kind == EffectKind::SendAuthorized) {
+
+    case EffectKind::BeginLease: {
+      if (!c->cancelled) {
+        c->stage = "BEGIN";
+      }
+      break;
+    }
+
+    case EffectKind::SendAuthorized: {
       if (c->cancelled || p->closing) {
         p->not_sent(c);
         continue;
       }
+
       if (!c->nav_sent) {
         c->authorized = e;
         c->stage = "READY_TO_SEND";
       }
-    } else if (e.kind == EffectKind::RenewLease) {
-      if (!p->fault && !p->closing && !c->cancelled && c->has_grant && !c->rpc) {
+      break;
+    }
+
+    case EffectKind::RenewLease: {
+      if (c->cancelled) {
+        continue;
+      }
+
+      if (e.mission != c->effect.mission ||
+          e.operation != c->effect.operation) {
+        p->fault = true;
+        throw std::runtime_error("renew effect scope");
+      }
+
+      const auto version = renew_effect_sequence(e);
+
+      if (version <= c->last_renew_version) {
+        continue;
+      }
+
+      c->last_renew_version = version;
+
+      if (p->seen.size() > 4096) {
+        p->fault = true;
+        throw std::runtime_error("execution effect capacity");
+      }
+
+      if (!p->fault &&
+          !p->closing &&
+          !c->cancelled &&
+          c->has_grant &&
+          !c->rpc) {
         p->send(c, p->request(c, "challenge_renew"));
       }
-    } else if (e.kind == EffectKind::Revoke) {
+      break;
+    }
+
+    case EffectKind::Revoke: {
       c->cancelled = true;
-      p->navigation->execute(e);
-      c->stage = "REVOKE";
+      c->authorized.reset();
+
+      if (!c->revoked) {
+        c->stage = "REVOKE";
+      }
+
       p->not_sent(c);
-    } else if (e.kind == EffectKind::CancelGoal) {
-      p->navigation->execute(e);
+
+      try {
+        p->navigation->execute(e);
+      } catch (const std::exception &error) {
+        // The Gate request must still run if the
+        // navigation mailbox is unavailable.
+        p->emit(p->event(
+            c, Kind::Fatal,
+            std::string("NAV_REVOKE_QUEUE ") + error.what()));
+      }
+      break;
+    }
+
+    case EffectKind::ResetLease: {
+      c->cancelled = true;
+      c->stage = "RESET";
+      p->reset_pending = true;
+      break;
     }
   }
+}
 
   // Authorize navigation only from a fresh grant, then advance the lease RPC stage.
   for (auto &pair : p->contexts) {

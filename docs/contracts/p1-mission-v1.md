@@ -64,7 +64,9 @@ BEGIN IMMEDIATE 中重新读取 ID/槽位并决策；写任务、事件、意图
 
 ## 6. 后续共享接口与有限 FIFO
 
-NavigationPort：Ready、Send、CancelExact、Observe；事件带 process_epoch/mission/operation/attempt，已知时带 UUID。ExecutionPort：Begin、Renew、Revoke、StopEvidence；租约带 gate_epoch/owner_epoch/operation/lease/seq。停止证据分 A 授权撤销、B 最终零输出、C 下游收到、D 实际静止；缺 C 标未知，不能由 B 推 C。D 必须同一推进时钟 epoch 内的里程计/实际 pose 窗口，不能以仿真暂停替代。
+Mission 使用一次 `Revoke` 意图终止当前导航尝试。ExecutionPort 停止续租、禁止继续派发该尝试并撤销匹配的 Gate 租约。NavigationAdapter 核对 mission/operation/attempt 及已知 UUID，对已发送的 Goal 使用该尝试的 GoalHandle 取消。尚未获得 GoalHandle 时保留取消意图，待 Accepted 后核对并执行；尚未发送时报告 `NOT_SENT`。UUID 冲突锁存适配器故障，Gate 仍按租约身份撤权。
+
+事件关联使用 process_epoch/mission/operation/attempt 和已知的 Goal UUID。Gate 租约关联使用 gate_epoch/owner_epoch/operation/lease/seq。停止证据分 A 授权撤销、B 最终零输出、C 下游收到、D 实际静止；缺 C 标未知，不能由 B 推 C。D 必须同一推进时钟 epoch 内的里程计/实际 pose 窗口，不能以仿真暂停替代。
 P1-04 FIFO 等待容量默认 4（不含活动任务），本阶段容量 0 并返回 BUSY。排队状态用独立 queue_state=WAITING，不伪称 active ACCEPTED；同 ID 检查先于满队列判断。排队取消无运动效果并持久化，队列号单调；重启保留顺序但调度暂停，人工恢复且旧活动运动已解析后才升队首。升队和占槽原子提交，旧槽未释放禁止启动下一单。
 任务级新导航重试上限 1，总期限不重置；Nav2 BT 内部恢复另记并审查，不能再机械叠加“局部一次+全局一次”。无可靠电量输入标 unavailable，不编造低电量状态。
 

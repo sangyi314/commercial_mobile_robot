@@ -65,9 +65,9 @@ flowchart LR
 
 **问题与位置：** 用户取消或Server失联时阻止错误推进与重复发送。仍由原FSM决定业务结果。
 
-**类与调用：** Store::apply Cancel→Revoke/CancelExact effect；Impl::cancel→async_cancel_goal；Adapter tick分别检查readiness/accept/execute/cancel ACK/terminal collection期限。
+Store::apply 在业务取消、失败及导航终态时持久化 `Revoke`。ExecutionPort 先冻结该尝试的发送和续租，再驱动 Gate 撤权及 NavigationAdapter。适配器核对尝试身份和 Goal UUID，通过已绑定的 GoalHandle 调用 `async_cancel_goal`，每个 Goal 最多发送一次取消请求。适配器分别检查 readiness、accept、execute、cancel ACK 和 terminal collection 的期限。
 
-**消息、线程与数据流：** 晚接受会设置handle并精确取消；取消ACK只是事件，最终Goal结果和独立synthetic Stop另行入owner。steady_clock期限不受ROS clock暂停/回退影响；接受/结果回调本身也核对到期，避免wall timer调度间隙误收迟到成功。
+晚接受先绑定 UUID 并投递 Accepted，再处理待取消意图。若命令提供了 UUID，则在绑定后比较，发生冲突时报告故障。取消 ACK、最终 Goal 结果和独立 Stop 证据分别入 owner。steady_clock 期限不受 ROS clock 暂停或回退影响，接受及结果回调本身也核对到期。
 
 **开源取舍：** 参考YASMIN迟到接受取消，沿用P1-01首次终止意图修复；不照搬超时后直接重试或把CANCELED等同物理停止。
 
