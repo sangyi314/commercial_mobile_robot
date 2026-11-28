@@ -438,8 +438,6 @@ void ExecutionPort::tick() {
       ++it;
     }
   }
-
-  // Transfer commands under the mailbox lock; executor work remains outside that scope.
   std::deque<Effect> batch;
   {
     std::lock_guard<std::mutex> l(p->mutex);

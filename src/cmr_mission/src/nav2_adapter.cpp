@@ -304,7 +304,7 @@ void NavigationAdapter::tick() {
         }
 
         // Construct and validate the frozen target before marking the Goal dispatched.
-        NavigateToPose::Goal goal;
+        NavigateToPose::Goal nav_goal;
         try {
           const auto payload = strict_json(g->effect.navigation_payload);
           const auto target = payload.at("target");
@@ -313,15 +313,15 @@ void NavigationAdapter::tick() {
           if (file_sha256(bt.at("path")) != bt.at("sha256")) {
             throw std::runtime_error("BT resource changed");
           }
-          goal.pose.header.frame_id = target.at("frame");
-          goal.pose.pose.position.x = target.at("position").at("x");
-          goal.pose.pose.position.y = target.at("position").at("y");
-          goal.pose.pose.position.z = 0;
-          goal.pose.pose.orientation.x = 0;
-          goal.pose.pose.orientation.y = 0;
-          goal.pose.pose.orientation.z = target.at("orientation").at("z");
-          goal.pose.pose.orientation.w = target.at("orientation").at("w");
-          goal.behavior_tree = bt.at("path");
+          nav_goal.pose.header.frame_id = target.at("frame");
+          nav_goal.pose.pose.position.x = target.at("position").at("x");
+          nav_goal.pose.pose.position.y = target.at("position").at("y");
+          nav_goal.pose.pose.position.z = 0;
+          nav_goal.pose.pose.orientation.x = 0;
+          nav_goal.pose.pose.orientation.y = 0;
+          nav_goal.pose.pose.orientation.z = target.at("orientation").at("z");
+          nav_goal.pose.pose.orientation.w = target.at("orientation").at("w");
+          nav_goal.behavior_tree = bt.at("path");
         } catch (const std::exception &error) {
           g->terminal = true;
           p->emit(
@@ -330,18 +330,18 @@ void NavigationAdapter::tick() {
         }
         g->dispatched = true;
         g->sent = now;
-        goal.pose.header.stamp = rclcpp::Time(p->config.source_now_ns ? p->config.source_now_ns()
+        nav_goal.pose.header.stamp = rclcpp::Time(p->config.source_now_ns ? p->config.source_now_ns()
                                                                       : node->now().nanoseconds());
         std::cout << "NAV_DISPATCH "
                   << Json{{"mission", g->effect.mission},
                           {"operation", g->effect.operation},
                           {"attempt", g->effect.attempt},
                           {"effect", g->effect.id},
-                          {"target_x", goal.pose.pose.position.x},
-                          {"target_y", goal.pose.pose.position.y},
-                          {"quaternion_z", goal.pose.pose.orientation.z},
-                          {"quaternion_w", goal.pose.pose.orientation.w},
-                          {"bt", goal.behavior_tree}}
+                          {"target_x", nav_goal.pose.pose.position.x},
+                          {"target_y", nav_goal.pose.pose.position.y},
+                          {"quaternion_z", nav_goal.pose.pose.orientation.z},
+                          {"quaternion_w", nav_goal.pose.pose.orientation.w},
+                          {"bt", nav_goal.behavior_tree}}
                          .dump()
                   << std::endl;
         auto weak = std::weak_ptr<Impl>(p);
@@ -414,7 +414,7 @@ void NavigationAdapter::tick() {
         };
         std::cout << "SEND_CALL " << g->effect.id << std::endl;
         try {
-          p->client->async_send_goal(goal, opts);
+          p->client->async_send_goal(nav_goal, opts);
         } catch (const std::exception &ex) {
           g->timed_out = true;
           p->emit(p->make_event(g, Kind::Fatal, std::string("SEND_UNKNOWN ") + ex.what()));
