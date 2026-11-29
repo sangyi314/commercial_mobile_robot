@@ -291,8 +291,8 @@ public:
   }
 
   void start_delivery_api() {
-    auto delivery_qos = rmw_qos_profile_services_default;
-    delivery_qos.depth = 64;
+    auto delivery_qos = rclcpp::ServicesQoS();
+delivery_qos.keep_last(64);
     delivery_api = create_service<DeliveryApi>(
         "delivery",
         [this](std::shared_ptr<rmw_request_id_t> h, DeliveryApi::Request::SharedPtr q) {
