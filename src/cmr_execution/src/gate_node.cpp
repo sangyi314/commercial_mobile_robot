@@ -38,6 +38,7 @@ class GateNode : public rclcpp::Node {
   std::string mode, source, source_ns, output, report_node;
 
   bool closing{false};
+  Ms last_resource_log{-10000};
 
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr pub;
   rclcpp::Publisher<Status>::SharedPtr status;
@@ -298,6 +299,7 @@ public:
               ) ||
               m->lease_id != gate->lease() ||
               m->from_ros_ns <= 0 ||
+              m->to_ros_ns < m->from_ros_ns ||
               m->max_gap_ns < 0 ||
               m->drift_m < 0 ||
               m->yaw_drift_rad < 0 ||
@@ -405,6 +407,15 @@ public:
         std::chrono::milliseconds(100),
         [this] {
           qualify();
+          const auto time = now();
+          if (time - last_resource_log >= 10000) {
+            last_resource_log = time;
+            const auto &r = gate->begin_resources();
+            std::cout << "GATE_BEGIN_RESOURCES current=" << r.current()
+                      << " peak=" << (r.created != 0) << " created=" << r.created
+                      << " released=" << r.released << " duplicate=" << r.duplicates
+                      << " late=" << r.late << std::endl;
+          }
         }
     );
 

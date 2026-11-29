@@ -21,7 +21,9 @@ public:
   ~ExecutionPort();
   bool faulted() const;
   bool evidence_current(const Record &, std::uint64_t generation) const;
+  void observe_active(const std::optional<Record> &) override;
   void execute(const Effect &) override;
+  PortResources resources() const; // executor only
   void tick();
   void begin_shutdown();
   void stop();

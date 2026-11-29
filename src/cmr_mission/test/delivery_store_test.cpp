@@ -185,6 +185,50 @@ void fairness(Fixture &f) {
      "canceled registration permanent");
 }
 
+void lifecycle_owner(Fixture &f) {
+  struct Outbox final : Port {
+    std::optional<Record> active;
+    std::vector<Effect> effects;
+    void observe_active(const std::optional<Record> &r) override { active = r; }
+    void execute(const Effect &e) override {
+      if (e.kind == EffectKind::Send) {
+        ck(active && active->attempt == e.attempt && active->epoch == e.owner_epoch
+               && !active->restart_suspended,
+           "Send can only be opened by the committed current Attempt");
+      }
+      if (e.kind == EffectKind::ResetLease) {
+        ck(!active || active->attempt != e.attempt, "outbound Reset follows committed handover");
+      }
+      effects.push_back(e);
+    }
+  } port;
+  {
+    Store s(f.db(), "owner", &port, {}, f.options());
+    ck(s.submit_delivery(f.request("m"), f.snapshot).result_code == "ACCEPTED", "submit");
+    f.leg(s, "m");
+    ck(port.active && port.active->state == State::WaitHandover && port.active->attempt == "m.out.0",
+       "Store keeps the outbound attempt current throughout WaitHandover");
+    auto r = *port.active;
+    const auto result = s.confirm_handover("m", "handover", r.handover_id, r.handover_version,
+                                           "synthetic", true);
+    ck(result.result_code == "CONFIRMED", "handover committed");
+    s.dispatch();
+    ck(port.active && port.active->attempt == "m.return.0"
+           && port.effects[port.effects.size() - 2].kind == EffectKind::ResetLease
+           && port.effects.back().kind == EffectKind::Send,
+       "Reset for the old identity stays ordered before the new Send");
+  }
+  const auto sent = port.effects.size();
+  {
+    Store recovered(f.db(), "replacement", &port, {}, f.options());
+    recovered.dispatch();
+    ck(port.active && port.active->restart_suspended && port.active->state == State::Paused
+           && port.active->phase == Phase::Uncertain && port.active->epoch == "replacement"
+           && port.effects.size() == sent,
+       "reopening SQLite neither replays the old intent nor permits rearming the current record");
+  }
+}
+
 void zero(Fixture &f) {
   Store s(f.db(), "e", nullptr, {}, f.options(0));
   s.submit_delivery(f.request("a1"), f.snapshot);
@@ -679,6 +723,8 @@ int main(int argc, char **argv) {
         capacity(f);
       } else if (mode == "fairness") {
         fairness(f);
+      } else if (mode == "lifecycle_owner") {
+        lifecycle_owner(f);
       } else if (mode == "zero") {
         zero(f);
       } else if (mode == "handover") {

@@ -25,7 +25,7 @@
 
 每次请求携带run、gate_epoch、mission_process_epoch、mission、operation、attempt、lease、request_id、request_seq和challenge。Gate进程生成新随机epoch，默认DISARMED；只接受配置owner，旧epoch永不复活。标识仅关联与防误重放，不是密码学认证。
 
-控制状态DISARMED/ARMED/STOPPING/FAULT_LATCHED与STOP_UNKNOWN/MOVING/STOPPED独立。Begin为已提交SEND_PENDING准备授权，不要求Action先接受；原目标必须解析，并有独立初始静止资格。challenge在Gate本地steady时间发行/到期，单次消费，最多一个未决。Begin相同request_id同内容返回原决定/期限，冲突拒绝；最多64条Begin历史，容量耗尽保守锁存，不驱逐后允许旧ID复活。Renew严格递增seq，同请求重复不延长期限；过期、撤销及故障均不能靠Renew恢复。Revoke幂等清缓存；Reset只回DISARMED，不自动授权，需旧Goal解析和新D窗口。
+控制状态DISARMED/ARMED/STOPPING/FAULT_LATCHED与STOP_UNKNOWN/MOVING/STOPPED独立。Begin为已提交SEND_PENDING准备授权，不要求Action先接受；原目标必须解析，并有独立初始静止资格。challenge在Gate本地steady时间发行/到期，单次消费，最多一个未决。当前活跃 Lease 的 Begin 相同 request_id、相同内容复用原决定和期限，冲突拒绝。撤权或失效后释放这份回执。Gate 在同 owner 与 Gate epoch 内保留已授予 Begin 和合格 Reset 的请求序号边界，以拒绝旧 Begin 及其挑战请求。有效 Revoke 仍按当前身份和 lease 受理。Renew严格递增seq，同请求重复不延长期限；过期、撤销及故障均不能靠Renew恢复。Revoke幂等清缓存；Reset只回DISARMED，不自动授权，需旧Goal解析和新D窗口。
 
 Gate所有输入、控制和tick/最终publish位于同一个SingleThreadedExecutor；不把先算出的非零移到另一个线程发布。服务Revoke先改变状态、立即发布零后回应。tick热路径无磁盘/SQLite/同步RPC。日志由独立订阅者记录。keep_last(1)、volatile输出；DDS/Bridge已排队的旧值不在本地撤销保证内，单独观测。
 
@@ -61,3 +61,7 @@ Gate/Observer 的 use_sim_time 必须 false，且初始化后参数冻结；它�
 Reset后的DISARMED可能保留上段lease标识用于审计；这不是新attempt的授权。ExecutionPort只从ARMED且allowed状态补认未知Begin结果，不能从DISARMED残留字段领用旧lease。新attempt在尚未Begin时被取消，Port仍先inspect并经owner持久绑定真实Gate/clock，再只发Revoke；允许已知NOT_SENT的PAUSED记录接收该迟到Context，绝不生成Begin。
 
 Gate仅在初始/经合格Reset的DISARMED中，允许同run/owner、old_goal_resolved、空lease的未授权Revoke绑定新attempt，并清空残留lease、进入STOPPING以重新收集D；不允许从旧运动未解析的STOPPING改绑。此扩展只产生禁止与零，不产生新运动权限。纯反例execution_unissued_cancel和真实协议早取消回归单列，P1-03原测试仍须回归。
+
+## Attempt 回收
+
+Context 在 Store 确认离开旧 Attempt 后，仍须取得原生 Goal 终态或明确未发送、精确撤权、新鲜停稳证据及同身份的合格 Reset。待处理 RPC、命令和关键事件完成后才释放 Context、Goal 和内存回执。WaitHandover 继续使用去程上下文的停稳报告。流程和各阻塞原因见[执行层资源生命周期](../design/p1-execution-lifecycle.md)。

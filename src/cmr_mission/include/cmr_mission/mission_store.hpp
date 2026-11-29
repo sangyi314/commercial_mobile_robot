@@ -8,6 +8,8 @@
 namespace cmr::mission {
 struct Port {
   virtual ~Port() = default;
+  // Latest committed owner state. This does not dispatch an external effect.
+  virtual void observe_active(const std::optional<Record> &) {}
   virtual void execute(const Effect &) = 0;
 };
 

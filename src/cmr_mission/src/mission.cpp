@@ -16,6 +16,7 @@ bool is_navigation_event(Kind kind) {
          || kind == Kind::RevokeAck || kind == Kind::Arrival || kind == Kind::CancelAck
          || kind == Kind::Feedback;
 }
+} // namespace
 
 bool verified_stop_evidence(const Event &e) {
   // Keep short-circuit evaluation in boundary, sample-window, then motion-evidence order.
@@ -23,6 +24,7 @@ bool verified_stop_evidence(const Event &e) {
          && e.source_fresh
          // Source samples must follow revocation and cover the required continuous span.
          && e.source_from_ns > 0 && e.source_from_ns >= e.revoke_ros_ns
+         && e.source_to_ns >= e.source_from_ns
          && e.source_to_ns - e.source_from_ns >= 3000000000LL && e.source_samples >= 5
          && e.max_source_gap_ns >= 0
          && e.max_source_gap_ns <= 500000000
@@ -31,8 +33,6 @@ bool verified_stop_evidence(const Event &e) {
          && e.drift_m <= .02 && e.yaw_drift_rad >= 0 && e.yaw_drift_rad <= .03
          && !e.evidence_ref.empty();
 }
-} // namespace
-
 bool terminal(State s) {
   return s == State::Completed || s == State::Failed || s == State::Canceled;
 }

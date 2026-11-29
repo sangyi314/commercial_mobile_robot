@@ -31,11 +31,13 @@ class MissionNode : public rclcpp::Node {
   std::unique_ptr<DeliveryMonitor> monitor;
 
   struct DeliveryWindow {
+    std::string attempt;
     ArrivalWindow arrival;
     std::optional<Event> stop;
   };
 
-  std::map<std::string, DeliveryWindow> delivery_windows;
+  // Only the current owner Attempt can use arrival/stop evidence.
+  std::optional<DeliveryWindow> delivery_window;
   rclcpp::Service<DeliveryApi>::SharedPtr delivery_api;
 
   struct PendingDelivery {
@@ -64,11 +66,13 @@ class MissionNode : public rclcpp::Node {
 
   std::vector<PendingApi> requests;
   std::vector<std::future<Decision>> pending_event_results;
+  ResourceCount owner_events;
   std::atomic<bool> closing{false};
   bool shutdown_queued = false;
   std::size_t mailbox = 16;
   std::uint64_t seq = 0;
   std::int64_t last_health_log = -1000;
+  std::int64_t last_resource_log = -10000;
 
 public:
   MissionNode() : Node("mission_node", rclcpp::NodeOptions().use_clock_thread(false)) {
@@ -117,14 +121,17 @@ public:
   }
 
   bool delivery_evidence(const Record &r) const {
-    auto it = delivery_windows.find(r.attempt);
-    return it != delivery_windows.end() && it->second.stop && r.goal_terminal && r.revoked
+    return delivery_window && delivery_window->attempt == r.attempt && delivery_window->stop
+           && r.goal_terminal && r.revoked
            && r.stopped && now_ms() < r.stop_until && r.arrived && now_ms() < r.arrival_until
-           && execution->evidence_current(r, it->second.stop->source_generation);
+           && execution->evidence_current(r, delivery_window->stop->source_generation);
   }
 
   Decision delivery_drive(Store &s) {
     auto active = s.get_active_record();
+    if (delivery_window && (!active || delivery_window->attempt != active->attempt)) {
+      delivery_window.reset();
+    }
     if (!active) {
       if (!closing) {
         s.promote();
@@ -188,9 +195,13 @@ public:
     if (!r.goal_terminal || !r.revoked || !r.stopped || time >= r.stop_until) {
       return {};
     }
-    auto &window = delivery_windows[r.attempt];
-    if (!window.stop || !execution->evidence_current(r, window.stop->source_generation)) {
+    if (!delivery_window || !delivery_window->stop
+        || !execution->evidence_current(r, delivery_window->stop->source_generation)) {
       return {};
+    }
+    auto &window = *delivery_window;
+    if (r.state == State::Recovering && healthy && !closing) {
+      return apply(Kind::Retry, "retry_shared_task_budget");
     }
     if (healthy && r.goal_succeeded) {
       auto h = monitor->snapshot();
@@ -398,9 +409,12 @@ private:
         e.source_fresh = false;
       }
     }
-   auto d = s.apply(e);
+    auto d = s.apply(e);
     if (d.changed && e.kind == Kind::Stop) {
-      delivery_windows[e.attempt].stop = e;
+      if (!delivery_window || delivery_window->attempt != e.attempt) {
+        delivery_window = DeliveryWindow{e.attempt, {}, {}};
+      }
+      delivery_window->stop = e;
     }
 
     s.dispatch();
@@ -509,6 +523,7 @@ public:
       try {
         pending_event_results.push_back(
             runtime->call([this, e](Store &s) mutable { return apply_callback(s, e); }));
+        owner_events.add();
         return true;
       } catch (const std::exception &error) {
         std::cerr << "EVENT_MAILBOX " << error.what() << std::endl;
@@ -597,6 +612,10 @@ public:
     }
     adapter->tick();
 
+    if (now_ms() - last_resource_log >= 10000) {
+      log_resources();
+    }
+
     // Only completed owner tasks produce service responses.
     for (auto it = requests.begin(); it != requests.end();) {
       if (it->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -633,10 +652,31 @@ public:
           std::cerr << "OWNER_EVENT_ERROR " << e.what() << std::endl;
         }
         it = pending_event_results.erase(it);
+        owner_events.remove();
       } else {
         ++it;
       }
     }
+  }
+
+  void log_resources() {
+    last_resource_log = now_ms();
+    auto count = [](const ResourceCount &n) {
+      return Json{{"current", n.current}, {"peak", n.peak},
+                  {"created", n.created}, {"released", n.released}};
+    };
+    auto port = [&](const PortResources &s) {
+      return Json{{"contexts", count(s.contexts)}, {"goals", count(s.goals)},
+                  {"effects", count(s.effects)}, {"pending_rpc", count(s.rpcs)},
+                  {"events", count(s.events)}, {"commands", count(s.commands)},
+                  {"duplicates", s.duplicates}, {"late_effects", s.late_effects},
+                  {"late_callbacks", s.late_callbacks}, {"retained", s.retained}};
+    };
+    std::cout << "MISSION_RESOURCES "
+              << Json{{"owner_ms", last_resource_log}, {"execution", port(execution->resources())},
+                      {"navigation", port(adapter->resources())}, {"owner_events", count(owner_events)}}
+                     .dump()
+              << std::endl;
   }
 
   void queue_shutdown() {
@@ -655,6 +695,7 @@ public:
         s.dispatch();
         return d;
       }));
+      owner_events.add();
       shutdown_queued = true;
     } catch (const std::exception &e) {
       std::cerr << "SHUTDOWN_REQUEST_RETRY " << e.what() << std::endl;
@@ -669,6 +710,7 @@ public:
   }
 
   void finish() {
+    log_resources();
     execution->stop();
     adapter->finalize_shutdown();
     runtime->close();

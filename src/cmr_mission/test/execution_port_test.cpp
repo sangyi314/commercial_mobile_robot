@@ -14,6 +14,17 @@ static void check(bool v, const char *s) {
   }
 }
 
+static Record active_attempt() {
+  Record r;
+  r.request.mission_id = "m";
+  r.epoch = "owner";
+  r.operation = "m.out";
+  r.attempt = "m.out.0";
+  r.phase = Phase::SendPending;
+  r.goal_terminal = false;
+  return r;
+}
+
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
   try {
@@ -29,6 +40,7 @@ int main(int argc, char **argv) {
       e.mission = "m";
       e.operation = "m.out";
       e.attempt = "m.out.0";
+      e.owner_epoch = "owner";
       e.kind = EffectKind::Send;
       for (int i = 0; i < 32; ++i) {
         e.id = std::to_string(i);
@@ -93,14 +105,16 @@ int main(int argc, char **argv) {
       ExecutionPort port(node, {"run", "owner", ns, true}, adapter, [&](Event e) {
         if (e.kind == Kind::ExecutionContext) {
           ++contexts;
-          Effect r{"after-context", "m", "m.out", "m.out.0", "", EffectKind::Revoke};
+          Effect r{"after-context", "m", "m.out", "m.out.0", "", EffectKind::Revoke, {}, "owner"};
           handle->execute(r);
         }
         return true;
       });
       handle = &port;
-      port.execute({"reserve", "m", "m.out", "m.out.0", "", EffectKind::Send});
-      port.execute({"cancel-before-inspect", "m", "m.out", "m.out.0", "", EffectKind::Revoke});
+      port.observe_active(active_attempt());
+      port.execute({"reserve", "m", "m.out", "m.out.0", "", EffectKind::Send, {}, "owner"});
+      port.execute({"cancel-before-inspect", "m", "m.out", "m.out.0", "", EffectKind::Revoke,
+                    {}, "owner"});
       rclcpp::executors::SingleThreadedExecutor executor;
       executor.add_node(node);
       auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
@@ -122,18 +136,21 @@ int main(int argc, char **argv) {
       cfg.action = ns + "/unused_action";
       NavigationAdapter adapter(node, cfg, [](Event) { return true; });
       ExecutionPort port(node, {"run", "owner", ns, true}, adapter, [](Event) { return true; });
-      port.execute({"m:1:0", "m", "m.out", "m.out.0", "", EffectKind::Send});
+      port.observe_active(active_attempt());
+      port.execute({"m:1:0", "m", "m.out", "m.out.0", "", EffectKind::Send, {}, "owner"});
       port.tick();
       for (unsigned n = 1; n <= 5000; ++n) {
         Effect e{"m:" + std::to_string(n) + ":4", "m", "m.out", "m.out.0", "",
-                 EffectKind::RenewLease};
+                 EffectKind::RenewLease, {}, "owner"};
         check(renew_effect_sequence(e) == n, "canonical receipt version");
         port.execute(e);
         port.tick();
       }
-      port.execute({"m:1:4", "m", "m.out", "m.out.0", "", EffectKind::RenewLease});
+      port.execute({"m:1:4", "m", "m.out", "m.out.0", "", EffectKind::RenewLease, {}, "owner"});
       port.tick();
       check(!port.faulted(), "5000 renew receipts must not exhaust structural dedup history");
+      check(port.resources().effects.current == 1 && port.resources().duplicates == 1,
+            "renewals use only the live attempt's version watermark");
       for (const std::string id :
            {"m:0:4", "m:01:4", "m:1x:4", "other:1:4", "m:18446744073709551616:4", "m:1:0"}) {
         bool rejected = false;
@@ -159,7 +176,8 @@ int main(int argc, char **argv) {
         events.push_back(std::move(event));
         return true;
       });
-      adapter.execute({"authorized", "m", "m.out", "m.out.0", "", EffectKind::Send});
+      adapter.observe_active(AttemptScope{"m", "m.out", "m.out.0", true});
+      adapter.execute({"authorized", "m", "m.out", "m.out.0", "", EffectKind::Send, {}, "owner"});
       adapter.tick();
       std::this_thread::sleep_for(std::chrono::milliseconds(30));
       adapter.tick();

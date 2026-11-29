@@ -62,7 +62,14 @@ struct Effect {
   std::string uuid;
   EffectKind kind;
   std::string navigation_payload{};
+  // In-process dispatch envelope, stamped by Store after reading the outbox.
+  std::string owner_epoch{};
 };
+
+inline bool same_attempt(const Effect &a, const Effect &b) {
+  return a.owner_epoch == b.owner_epoch && a.mission == b.mission
+         && a.operation == b.operation && a.attempt == b.attempt;
+}
 
 struct Record {
   // Business state and current execution identity. Keep declaration order stable.
@@ -172,6 +179,7 @@ struct Decision {
 };
 
 bool terminal(State s);
+bool verified_stop_evidence(const Event &);
 const char *state_name(State s);
 Decision reduce(const Record &, const Event &);
 std::string encode(const Record &);

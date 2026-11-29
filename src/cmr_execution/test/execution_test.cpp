@@ -70,6 +70,42 @@ int main(int argc,char** argv){try{ck(argc==2,"case required");std::string c=arg
   f.g.stationary(id(),f.g.clock_epoch(),f.g.generation(),2,200);Request reset{"reset","reset-before-return",f.lease,"",id(),101,true};ck(f.g.control(reset,2).code=="RESET_DISARMED","old Goal/D explicitly resolved");
   ck(f.g.control(cancel,2).code=="REVOKED"&&f.g.identity()==next&&f.g.lease().empty(),"bind new unissued cancellation for independent D");ck(!f.g.active()&&f.g.tick(2).u[0]==0,"unissued revoke never authorizes or reuses cache");
   auto renew=f.renew();ck(f.g.control(renew,2).code!="RENEWED","old lease never revived");
+ }else if(c=="begin_lifecycle"){
+  Gate gate(Config{},"run","gate","owner");
+  gate.route(true);
+  Request first;
+  for(std::uint64_t i=0;i<1000;++i){
+   const Ms now=1+static_cast<Ms>(i);
+   gate.clock(1000000000LL+i*1000000LL,now);
+   auto who=id();
+   who.mission="m"+std::to_string(i);
+   who.operation=who.mission+".out";
+   who.attempt=who.operation+".0";
+   Request begin{"begin",who.mission+".begin","","",who,5*i+2,true};
+   if(i){
+    ck(gate.issue(first,now).code=="STALE_BEGIN","late challenge cannot retarget disarmed Gate");
+    ck(gate.control(first,now).code=="STALE_BEGIN","late grant request cannot rearm Gate");
+   }
+   auto challenge=gate.issue(begin,now);
+   ck(challenge.code=="CHALLENGE","new authorized attempt can form a challenge");
+   gate.stationary(who,gate.clock_epoch(),gate.generation(),now,200);
+   begin.challenge=challenge.challenge;
+   if(!i)first=begin;
+   const auto grant=gate.control(begin,now);
+   ck(grant.code=="GRANTED"&&gate.begin_resources().current(),"grant owns one receipt");
+   ck(gate.control(begin,now).deadline==grant.deadline,"duplicate does not extend lease");
+   Request revoke{"revoke",who.mission+".revoke",grant.lease,"",who,5*i+1,false};
+   ck(gate.control(revoke,now).code=="REVOKED","exact Revoke wins despite older sequence");
+   Request reset{"reset",who.mission+".reset",grant.lease,"",who,5*i+4,true};
+   ck(gate.control(reset,now).code=="RESET_UNQUALIFIED","stale proof cannot Reset");
+   gate.stationary(who,gate.clock_epoch(),gate.generation(),now,200);
+   ck(gate.control(reset,now).code=="RESET_DISARMED"&&!gate.active(),"Reset disarms");
+   ck(!gate.begin_resources().current()&&gate.tick(now).u[0]==0,"resolved grant released");
+  }
+  const auto& r=gate.begin_resources();
+  ck(r.created==1000&&r.released==1000&&r.duplicates==1000&&r.late==1998,"bounded history totals");
+  std::cout<<"BEGIN_LIFECYCLE created="<<r.created<<" released="<<r.released<<" duplicates="
+           <<r.duplicates<<" late="<<r.late<<'\n';
  }else if(c=="time_format"){
   for(Ns stamp:{Ns(-1),Ns(0),std::numeric_limits<Ns>::min()}){Fixture f;f.arm();f.advance(1);f.input();Candidate bad;bad.u={.1,0,0,0,0,0};bad.frame="base_footprint";bad.stamp=stamp;ck(!f.g.candidate(bad,f.now,f.now)&&!f.g.active()&&f.g.tick(f.now).u[0]==0,"invalid source stamp fail closed");}
   for(Ns stamp:{Ns(-1),Ns(0)}){Fixture f;f.arm();f.advance(1);f.input();auto old=f.g.clock_epoch();f.g.clock(stamp,f.now);ck(!f.g.active()&&f.g.clock_epoch()!=old&&f.g.tick(f.now).u[0]==0,"invalid clock invalidates epoch");f.advance(1);ck(!f.g.active(),"clock recovery cannot authorize");}

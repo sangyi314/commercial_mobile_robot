@@ -317,7 +317,7 @@ struct Store::Impl {
       if (q.step() && port) {
         auto r = decode(q.text(0));
         port->execute({"emergency-revoke", r.request.mission_id, r.operation, r.attempt, r.uuid,
-                       EffectKind::Revoke});
+                       EffectKind::Revoke, {}, epoch});
       }
       std::cerr << "STORAGE_FAULT: no new send; emergency Revoke is NOT persisted\n";
     } catch (...) {
@@ -472,6 +472,8 @@ Store::Store(const std::string &db_path, const std::string &epoch, Port *port, H
   // Retain historical kinds and IDs. Even unfinished effects from an older process
   // become UNCERTAIN here, before dispatch can read any INTENT rows.
   p->db.sql("UPDATE operations SET status='UNCERTAIN' WHERE status IN('INTENT','DISPATCHING')");
+  p->db.sql("CREATE INDEX IF NOT EXISTS operations_intent ON operations(status) "
+            "WHERE status='INTENT'");
   {
     Stmt q(p->db, "UPDATE manager SET epoch=? WHERE singleton=1");
     q.bind(1, epoch);
@@ -597,18 +599,19 @@ void Store::dispatch() {
     return;
   }
   try {
+    p->port->observe_active(get_active_record());
     // Normal dispatch reads committed intentions in insertion order.
-    std::vector<Effect> effects;
-    {
-      Stmt q(
-          p->db,
-          "SELECT id,mission,operation,attempt,uuid,kind FROM operations WHERE status='INTENT' ORDER BY rowid");
-      while (q.step()) {
-        effects.push_back({q.text(0), q.text(1), q.text(2), q.text(3), q.text(4),
-                           static_cast<EffectKind>(sqlite3_column_int(q.statement, 5))});
+    for (;;) {
+      Effect e;
+      {
+        Stmt q(p->db, "SELECT id,mission,operation,attempt,uuid,kind FROM operations "
+                      "WHERE status='INTENT' ORDER BY rowid LIMIT 1");
+        if (!q.step()) {
+          return;
+        }
+        e = {q.text(0), q.text(1), q.text(2), q.text(3), q.text(4),
+             static_cast<EffectKind>(sqlite3_column_int(q.statement, 5)), {}, p->epoch};
       }
-    }
-    for (auto e : effects) {
       if (p->options.delivery
           && (e.kind == EffectKind::Send || e.kind == EffectKind::SendAuthorized)) {
         auto r = p->get_registration_from_id(e.mission);
@@ -625,7 +628,8 @@ void Store::dispatch() {
       if (e.kind == EffectKind::Send || e.kind == EffectKind::SendAuthorized
           || e.kind == EffectKind::BeginLease) {
         auto r = p->get_record_from_id(e.mission);
-        if (!r || r->state == State::Paused || terminal(r->state) || r->phase != Phase::SendPending
+        if (!r || r->restart_suspended || r->state == State::Paused || terminal(r->state)
+            || r->phase != Phase::SendPending
             || r->goal_terminal || r->operation != e.operation || r->attempt != e.attempt) {
           Transaction tx(p->db);
           Stmt q(p->db, "UPDATE operations SET status='UNCERTAIN' WHERE id=?");

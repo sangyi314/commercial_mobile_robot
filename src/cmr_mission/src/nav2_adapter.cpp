@@ -3,9 +3,9 @@
 #include "cmr_mission/action_correlation.hpp"
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <nav2_msgs/action/navigate_to_pose.hpp>
+#include <algorithm>
 #include <mutex>
 #include <deque>
-#include <set>
 #include <map>
 #include <iomanip>
 #include <sstream>
@@ -17,6 +17,7 @@ namespace {
 using NavigateToPose = nav2_msgs::action::NavigateToPose;
 using NavClient = rclcpp_action::Client<NavigateToPose>;
 using NavGoalHandle = rclcpp_action::ClientGoalHandle<NavigateToPose>;
+using CancelClient = rclcpp::Client<NavigateToPose::Impl::CancelGoalService>;
 using Clock = std::chrono::steady_clock;
 
 std::string uuid(const rclcpp_action::GoalUUID &id) {
@@ -43,21 +44,22 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
     bool cancel_pending{false};
     bool cancel_sent{false};
     bool timed_out{false};
-    bool cancel_timeout{false};
-    bool cancel_ack{false};
     bool collection_timeout{false};
+    std::optional<std::int64_t> cancel_request_id;
     std::unique_ptr<ActionCorrelation> correlation;
   };
 
   rclcpp::Node::WeakPtr node;
   NavClient::SharedPtr client;
+  CancelClient::SharedPtr cancel_client;
   AdapterConfig config;
   EventSink sink;
   std::mutex mutex;
   std::deque<Effect> commands;
   std::map<std::string, std::shared_ptr<Goal>> goals;
-  std::set<std::string> effects;
   std::deque<Event> critical;
+  std::optional<AttemptScope> active;
+  PortResources stats;
   std::atomic<bool> fault{false};
   std::atomic<bool> alive{true};
   std::uint64_t seq{0};
@@ -90,6 +92,7 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
         return;
       }
       critical.push_back(std::move(e));
+      stats.events.add();
     } else if (!critical.empty() || !sink(std::move(e))) {
       ++feedback_dropped;
     }
@@ -133,16 +136,30 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
     g->cancel_sent = true;
     g->cancel_time = Clock::now();
     auto weak = weak_from_this();
+    auto goal = std::weak_ptr<Goal>(g);
+    // Same Action cancel service and exact UUID. A regular client exposes the pending
+    // request ID so that an absent CancelAck cannot retain callbacks indefinitely.
+    auto request = std::make_shared<NavigateToPose::Impl::CancelGoalService::Request>();
+    request->goal_info.goal_id.uuid = g->handle->get_goal_id();
     try {
-      client->async_cancel_goal(g->handle, [weak, g](NavClient::CancelResponse::SharedPtr response) {
-        if (auto self = weak.lock(); self && self->alive) {
-          g->cancel_ack = true;
-          self->emit(
-              self->make_event(g, Kind::CancelAck,
-                          "CANCEL_RESPONSE code=" + std::to_string(response->return_code)
-                              + " count=" + std::to_string(response->goals_canceling.size())));
-        }
-      });
+      auto pending = cancel_client->async_send_request(
+          request, [weak, goal](CancelClient::SharedFuture future) {
+            if (auto self = weak.lock(); self && self->alive) {
+              auto g = goal.lock();
+              if (!g || !g->cancel_request_id || self->expire_cancel(g)) {
+                ++self->stats.late_callbacks;
+                return;
+              }
+              g->cancel_request_id.reset();
+              self->stats.rpcs.remove();
+              const auto response = future.get();
+              self->emit(self->make_event(
+                  g, Kind::CancelAck, "CANCEL_RESPONSE code=" + std::to_string(response->return_code)
+                                      + " count=" + std::to_string(response->goals_canceling.size())));
+            }
+          });
+      g->cancel_request_id = pending.request_id;
+      stats.rpcs.add();
     } catch (const std::exception &e) {
       emit(make_event(g, Kind::Fatal, std::string("CANCEL_UNKNOWN ") + e.what()));
     }
@@ -166,7 +183,13 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
       return;
     }
     const auto &known_uuid = g->uuid.empty() ? g->pending_revoke_uuid : g->uuid;
-    if (!check_revoke_uuid(g, effect.uuid, known_uuid) || g->terminal) {
+    if (!check_revoke_uuid(g, effect.uuid, known_uuid)) {
+      return;
+    }
+    if (g->terminal || g->cancel_sent
+        || (g->cancel_pending && !g->handle
+            && (effect.uuid.empty() || effect.uuid == g->pending_revoke_uuid))) {
+      ++stats.duplicates;
       return;
     }
     if (!g->dispatched) {
@@ -178,6 +201,20 @@ struct NavigationAdapter::Impl : std::enable_shared_from_this<NavigationAdapter:
       g->pending_revoke_uuid = effect.uuid;
     }
     cancel(g);
+  }
+
+  bool expire_cancel(const std::shared_ptr<Goal> &g) {
+    if (!g->cancel_request_id
+        || Clock::now() - g->cancel_time < std::chrono::milliseconds(config.cancel_ms)) {
+      return false;
+    }
+    cancel_client->remove_pending_request(*g->cancel_request_id);
+    g->cancel_request_id.reset();
+    stats.rpcs.remove();
+    if (!g->terminal) {
+      emit(make_event(g, Kind::Fatal, "CANCEL_ACK_TIMEOUT"));
+    }
+    return true;
   }
 };
 
@@ -195,6 +232,8 @@ NavigationAdapter::NavigationAdapter(rclcpp::Node::SharedPtr node, AdapterConfig
   p->config = std::move(config);
   p->sink = std::move(sink);
   p->client = rclcpp_action::create_client<NavigateToPose>(node, p->config.action);
+  p->cancel_client = node->create_client<NavigateToPose::Impl::CancelGoalService>(
+      p->config.action + "/_action/cancel_goal");
 }
 
 NavigationAdapter::~NavigationAdapter() {
@@ -211,6 +250,64 @@ void NavigationAdapter::execute(const Effect &e) {
     throw std::runtime_error("adapter command overflow");
   }
   p->commands.push_back(e);
+  p->stats.commands.add();
+}
+
+void NavigationAdapter::observe_active(const std::optional<AttemptScope> &active) {
+  p->active = active;
+}
+
+bool NavigationAdapter::resolved(const Effect &effect) const {
+  const auto found = p->goals.find(effect.attempt);
+  return found != p->goals.end() && same_attempt(found->second->effect, effect)
+         && found->second->terminal;
+}
+
+const char *NavigationAdapter::retire(const Effect &effect, bool goal_expected) {
+  std::lock_guard<std::mutex> lock(p->mutex);
+  if (p->active && p->active->matches(effect)) {
+    return "STORE_ACTIVE";
+  }
+  if (std::any_of(p->commands.begin(), p->commands.end(), [&](const Effect &queued) {
+        return same_attempt(queued, effect);
+      })) {
+    return "NAV_COMMAND";
+  }
+  const auto found = p->goals.find(effect.attempt);
+  if (found == p->goals.end()) {
+    return goal_expected ? "GOAL_UNKNOWN" : nullptr;
+  }
+  const auto &g = *found->second;
+  if (!same_attempt(g.effect, effect) || !g.terminal) {
+    return "GOAL_UNRESOLVED";
+  }
+  if (g.cancel_request_id) {
+    return "ACTION_CANCEL_RPC";
+  }
+  if (std::any_of(p->critical.begin(), p->critical.end(), [&](const Event &e) {
+        return e.epoch == effect.owner_epoch && e.mission_id == effect.mission
+               && e.operation == effect.operation && e.attempt == effect.attempt;
+      })) {
+    return "NAV_EVENT";
+  }
+  if (g.handle) {
+    p->client->stop_callbacks(g.handle);
+  }
+  p->goals.erase(found);
+  p->stats.goals.remove();
+  p->stats.effects.remove();
+  return nullptr;
+}
+
+PortResources NavigationAdapter::resources() const {
+  std::lock_guard<std::mutex> lock(p->mutex);
+  auto stats = p->stats;
+  for (const auto &pair : p->goals) {
+    const auto &goal = *pair.second;
+    ++stats.retained[!goal.terminal ? "GOAL_UNRESOLVED" :
+                     goal.cancel_request_id ? "ACTION_CANCEL_RPC" : "AWAIT_CONTEXT"];
+  }
+  return stats;
 }
 
 bool NavigationAdapter::faulted() const {
@@ -234,8 +331,21 @@ void NavigationAdapter::finalize_shutdown() {
     if (pair.second->handle) {
       p->client->stop_callbacks(pair.second->handle);
     }
+    if (pair.second->cancel_request_id) {
+      p->cancel_client->remove_pending_request(*pair.second->cancel_request_id);
+      p->stats.rpcs.remove();
+    }
   }
+  p->stats.goals.remove(p->goals.size());
+  p->stats.effects.remove(p->goals.size());
+  p->goals.clear();
+  p->stats.events.remove(p->critical.size());
   p->critical.clear();
+  {
+    std::lock_guard<std::mutex> lock(p->mutex);
+    p->stats.commands.remove(p->commands.size());
+    p->commands.clear();
+  }
   std::cout << "ADAPTER_CLOSED feedback_dropped=" << p->feedback_dropped << std::endl;
 }
 
@@ -254,18 +364,27 @@ void NavigationAdapter::tick() {
       break;
     }
     p->critical.pop_front();
+    p->stats.events.remove();
   }
   std::deque<Effect> commands;
   {
     std::lock_guard<std::mutex> lock(p->mutex);
     commands.swap(p->commands);
+    p->stats.commands.remove(commands.size());
   }
   for (const auto &effect : commands) {
-    if (!p->effects.insert(effect.id).second) {
+    if (effect.owner_epoch != p->config.epoch) {
+      ++p->stats.late_effects;
       continue;
     }
+    const auto found = p->goals.find(effect.attempt);
     if (effect.kind == EffectKind::Send) {
-      if (p->fault) {
+      if (!p->active || !p->active->matches(effect)) {
+        ++p->stats.late_effects;
+        continue;
+      }
+      if (found != p->goals.end()) {
+        ++p->stats.duplicates;
         continue;
       }
       for (const auto &pair : p->goals) {
@@ -275,29 +394,34 @@ void NavigationAdapter::tick() {
         }
       }
       if (p->goals.size() >= 8) {
-        for (auto it = p->goals.begin(); it != p->goals.end();) {
-          if (it->second->terminal) {
-            it = p->goals.erase(it);
-          } else {
-            ++it;
-          }
-        }
+        p->fault = true;
+        throw std::runtime_error("adapter goal capacity");
       }
       auto g = std::make_shared<Impl::Goal>();
       g->effect = effect;
       g->correlation = std::make_unique<ActionCorrelation>(p->config.epoch, effect);
-      p->goals[effect.attempt] = g;
-    } else if (effect.kind == EffectKind::Revoke) {
-      const auto found = p->goals.find(effect.attempt);
-      if (found != p->goals.end()) {
-        p->revoke(found->second, effect);
-      }
+      p->goals.emplace(effect.attempt, std::move(g));
+      p->stats.goals.add();
+      p->stats.effects.add();
+    }
+  }
+  // Apply queued revocations even when they entered the mailbox before the Send.
+  for (const auto &effect : commands) {
+    if (effect.kind != EffectKind::Revoke || effect.owner_epoch != p->config.epoch) {
+      continue;
+    }
+    const auto found = p->goals.find(effect.attempt);
+    if (found != p->goals.end()) {
+      p->revoke(found->second, effect);
+    } else {
+      ++p->stats.late_effects;
     }
   }
 
   // Each unresolved Goal retains its own readiness, execution, and cancel timers.
   for (auto &pair : p->goals) {
     auto g = pair.second;
+    p->expire_cancel(g);
     if (g->terminal) {
       continue;
     }
@@ -306,10 +430,13 @@ void NavigationAdapter::tick() {
       return std::chrono::duration_cast<std::chrono::milliseconds>(now - t).count();
     };
     if (!g->dispatched) {
-      if (p->closing || p->fault) {
+      if (p->closing || p->fault || !p->active || !p->active->matches(g->effect)
+          || !p->active->motion_allowed) {
         g->terminal = true;
-        p->emit(p->make_event(g, Kind::Rejected, p->closing ? "NOT_SENT SHUTDOWN"
-                                                            : "NOT_SENT ADAPTER_FAULT"));
+        const auto reason = p->closing ? "NOT_SENT SHUTDOWN"
+                            : p->fault ? "NOT_SENT ADAPTER_FAULT"
+                                       : "NOT_SENT AUTHORIZATION_WITHDRAWN";
+        p->emit(p->make_event(g, Kind::Rejected, reason));
         continue;
       }
       if (p->client->action_server_is_ready()) {
@@ -372,11 +499,17 @@ void NavigationAdapter::tick() {
                          .dump()
                   << std::endl;
         auto weak = std::weak_ptr<Impl>(p);
+        auto goal = std::weak_ptr<Impl::Goal>(g);
         NavClient::SendGoalOptions opts;
 
         // Callback correlation keeps Action identity and event ordering separate from the FSM.
-        opts.goal_response_callback = [weak, g](NavGoalHandle::SharedPtr handle) {
+        opts.goal_response_callback = [weak, goal](NavGoalHandle::SharedPtr handle) {
           if (auto self = weak.lock(); self && self->alive) {
+            auto g = goal.lock();
+            if (!g || g->terminal || g->accepted) {
+              ++self->stats.late_callbacks;
+              return;
+            }
             self->expire_before_callback(g, true);
             if (!handle) {
               g->terminal = true;
@@ -395,10 +528,12 @@ void NavigationAdapter::tick() {
             }
           }
         };
-        opts.feedback_callback = [weak, g](NavGoalHandle::SharedPtr handle,
+        opts.feedback_callback = [weak, goal](NavGoalHandle::SharedPtr handle,
                                            std::shared_ptr<const NavigateToPose::Feedback> feedback) {
           if (auto self = weak.lock(); self && self->alive) {
-            if (!g->accepted || uuid(handle->get_goal_id()) != g->uuid) {
+            auto g = goal.lock();
+            if (!g || g->terminal || !g->accepted || uuid(handle->get_goal_id()) != g->uuid) {
+              ++self->stats.late_callbacks;
               return;
             }
             self->emit(
@@ -409,8 +544,13 @@ void NavigationAdapter::tick() {
                 false);
           }
         };
-        opts.result_callback = [weak, g](const NavGoalHandle::WrappedResult &result) {
+        opts.result_callback = [weak, goal](const NavGoalHandle::WrappedResult &result) {
           if (auto self = weak.lock(); self && self->alive) {
+            auto g = goal.lock();
+            if (!g || g->terminal) {
+              ++self->stats.late_callbacks;
+              return;
+            }
             self->expire_before_callback(g, false);
             const auto id = uuid(result.goal_id);
             if (!g->uuid.empty() && id != g->uuid) {
@@ -460,11 +600,6 @@ void NavigationAdapter::tick() {
       g->cancel_pending = true;
       p->emit(p->make_event(g, Kind::Fatal, g->accepted ? "EXECUTION_TIMEOUT" : "ACCEPT_TIMEOUT"));
       p->cancel(g);
-    }
-    if (g->cancel_sent && !g->cancel_ack && !g->cancel_timeout
-        && age(g->cancel_time) >= p->config.cancel_ms) {
-      g->cancel_timeout = true;
-      p->emit(p->make_event(g, Kind::Fatal, "CANCEL_ACK_TIMEOUT"));
     }
     if (g->cancel_sent && !g->collection_timeout && age(g->cancel_time) >= p->config.collect_ms) {
       g->collection_timeout = true;
