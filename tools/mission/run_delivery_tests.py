@@ -80,6 +80,17 @@ def main():
  def D13(c):
   for key,value in [('map_version','wrong'),('station_version','wrong'),('delivery_station','unknown')]:assert c.cmd('submit',id='bad_'+key,**{key:value}).code=='INVALID_STATION_VERSION'
   assert c.send_count()==0
+  c.wait(c.healthy)
+  c.map_first_cell=100
+  c.record_fault('trusted_map_grid_hash_mismatch')
+  def rejected_map():
+   h=c.health()
+   return h and not h['qualified'] and json.loads(h['reason'])['map'] is False
+  c.wait(rejected_map)
+  assert c.cmd('submit',id='wrong_live_map').code=='INPUT_UNQUALIFIED'
+  assert c.cmd(id='wrong_live_map').code=='NOT_FOUND' and c.send_count()==0
+  c.map_first_cell=0
+  c.wait(c.healthy)
   c.wait(lambda:c.state is not None);c.spin(.5);assert c.cmd('pause_schedule').code=='PAUSED';assert c.cmd('submit',id='q').code=='QUEUED';(c.root/'map.yaml').write_text('test resource hash changed');assert c.cmd('resume_schedule').code=='RESUMED';c.wait(lambda:c.cmd('queue').schedule_paused,3);assert c.cmd(id='q').queue_state=='WAITING' and c.send_count()==0
  def D14(c):
   c.submit();c.wait(lambda:bool(c.query().goal_uuid),10);old=c.query().goal_uuid;assert c.ctrl('abort',goal=old).success;c.wait_new_goal(old);q=c.leg();assert c.handover(q).code=='CONFIRMED';c.wait(lambda:c.query().state=='RETURNING',10);assert c.ctrl('abort',goal=c.query().goal_uuid).success;c.wait(lambda:c.query().state=='FAILED',8);assert c.query().handed_over and c.send_count()==3

@@ -35,7 +35,7 @@ class GateNode : public rclcpp::Node {
 
   Config config;
 
-  std::string mode, source, source_ns, output, report_node;
+  std::string mode, source, source_ns, report_node;
 
   bool closing{false};
   Ms last_resource_log{-10000};
@@ -102,7 +102,7 @@ public:
         "report_node", "execution_observer"
     );
 
-    output = declare_parameter<std::string>(
+    const auto output = declare_parameter<std::string>(
         "output_topic", "final"
     );
 

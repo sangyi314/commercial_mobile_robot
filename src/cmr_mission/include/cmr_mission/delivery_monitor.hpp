@@ -15,7 +15,6 @@ struct DeliveryHealth {
 };
 
 struct DeliveryMonitorConfig {
-  std::string run;
   std::string epoch;
   std::string ns;
   std::string topic_prefix;

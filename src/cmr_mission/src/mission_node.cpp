@@ -47,9 +47,7 @@ class MissionNode : public rclcpp::Node {
   std::unique_ptr<Runtime> runtime;
   std::unique_ptr<NavigationAdapter> adapter;
   std::unique_ptr<ExecutionPort> execution;
-  std::string execution_run_id;
-  std::string execution_namespace;
-  std::optional<std::future<Decision>> health;
+  std::optional<std::future<void>> health;
   Clock::time_point health_at{};
   std::atomic<bool> health_fault{false};
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr frozen_parameters;
@@ -59,7 +57,6 @@ class MissionNode : public rclcpp::Node {
   ResourceCount owner_events;
   std::atomic<bool> closing{false};
   bool shutdown_queued = false;
-  std::size_t mailbox = 16;
   std::uint64_t seq = 0;
   std::int64_t last_health_log = -1000;
   std::int64_t last_resource_log = -10000;
@@ -107,7 +104,7 @@ public:
            && execution->evidence_current(r, delivery_window->stop->source_generation);
   }
 
-  Decision delivery_drive(Store &s) {
+  void delivery_drive(Store &s) {
     auto active = s.get_active_record();
     if (delivery_window && (!active || delivery_window->attempt != active->attempt)) {
       delivery_window.reset();
@@ -116,11 +113,11 @@ public:
       if (!closing) {
         s.promote();
       }
-      return {};
+      return;
     }
     auto r = *active;
     if (!r.delivery_managed || r.restart_suspended) {
-      return {};
+      return;
     }
     auto registration = s.get_registration_from_id(r.request.mission_id);
     if (!registration) {
@@ -141,16 +138,18 @@ public:
       return d;
     };
     if (!r.pending.empty() && r.state == State::Paused && !r.goal_terminal) {
-      return {};
+      return;
     }
     if (!terminal(r.state) && r.pending.empty()
         && time >= (r.state == State::WaitHandover && !r.handed_over
                         ? std::min(r.deadline, r.handover_until)
                         : r.deadline)) {
-      return apply(Kind::Tick, "deadline");
+      apply(Kind::Tick, "deadline");
+      return;
     }
     if (!closing && healthy && r.state == State::Accepted && r.phase == Phase::None) {
-      return apply(Kind::Prepare, "prepare");
+      apply(Kind::Prepare, "prepare");
+      return;
     }
     if (!closing && !healthy && r.ever_sent && r.state != State::Paused && r.pending.empty()) {
       const auto h = monitor->snapshot();
@@ -164,24 +163,27 @@ public:
                         {"catalog_current", catalog->resource_hashes_match()}}
                        .dump()
                 << std::endl;
-      return apply(Kind::Fatal, "input_health_failed");
+      apply(Kind::Fatal, "input_health_failed");
+      return;
     }
     if (r.state == State::Paused && !r.pending.empty() && !r.ever_sent && r.goal_terminal
         && r.revoked && r.stopped) {
-      return apply(Kind::Resolve, "audited_no_motion_termination");
+      apply(Kind::Resolve, "audited_no_motion_termination");
+      return;
     }
 
     // Arrival, retry, and resolution require the current stop report as well as Goal terminal.
     if (!r.goal_terminal || !r.revoked || !r.stopped || time >= r.stop_until) {
-      return {};
+      return;
     }
     if (!delivery_window || !delivery_window->stop
         || !execution->evidence_current(r, delivery_window->stop->source_generation)) {
-      return {};
+      return;
     }
     auto &window = *delivery_window;
     if (r.state == State::Recovering && healthy && !closing) {
-      return apply(Kind::Retry, "retry_shared_task_budget");
+      apply(Kind::Retry, "retry_shared_task_budget");
+      return;
     }
     if (healthy && r.goal_succeeded) {
       auto h = monitor->snapshot();
@@ -194,7 +196,8 @@ public:
                                              r.terminal_ros_ns, window.stop->source_from_ns,
                                              window.stop->source_to_ns, h->source_now_ns, time);
       if (window.arrival.jumped() && r.pending.empty()) {
-        return apply(Kind::Fatal, "localization_discontinuity");
+        apply(Kind::Fatal, "localization_discontinuity");
+        return;
       }
       if (a.arrived) {
         auto e = ev(r, Kind::Arrival, "arrival-" + epoch + "-" + std::to_string(r.version));
@@ -224,16 +227,17 @@ public:
           && now_ms() + 10000 < r.deadline) {
         auto d = apply(Kind::Recover, "retry_whitelist_NAV_ABORTED");
         if (d.changed) {
-          return apply(Kind::Retry, "retry_shared_task_budget");
+          apply(Kind::Retry, "retry_shared_task_budget");
+          return;
         }
       }
-      return apply(Kind::Resolve, "termination_A_D_goal_terminal");
+      apply(Kind::Resolve, "termination_A_D_goal_terminal");
+      return;
     }
     if ((r.state == State::Navigating || r.state == State::Returning) && r.arrived
         && now_ms() < r.arrival_until) {
-      return apply(Kind::Resolve, "goal_arrival_A_D");
+      apply(Kind::Resolve, "goal_arrival_A_D");
     }
-    return {};
   }
 
   DeliveryApi::Response delivery_response(Store &s, const std::string &mission_id, DeliveryReply reply) {
@@ -245,7 +249,8 @@ public:
       out.queue_state = reg->queue_state;
       out.queue_seq = reg->queue_seq;
     }
-    out.schedule_paused = s.queue_snapshot().at("schedule_paused");
+    auto queue = s.queue_snapshot();
+    out.schedule_paused = queue.at("schedule_paused");
     auto r = reply.record ? reply.record : (reg ? reg->record : std::optional<Record>{});
     if (r) {
       out.state = state_name(r->state);
@@ -261,7 +266,7 @@ public:
           r->restart_suspended ? 0 : std::max<std::int64_t>(0, r->deadline - now_ms());
       out.handover_remaining_ms = std::max<std::int64_t>(0, r->handover_until - now_ms());
     }
-    out.detail = Json{{"queue", s.queue_snapshot()},
+    out.detail = Json{{"queue", std::move(queue)},
                       {"duplicate", reply.duplicate},
                       {"record", r ? Json(encode(*r)) : Json(nullptr)},
                       {"battery", "unavailable"},
@@ -413,9 +418,9 @@ public:
     const auto action = declare_parameter<std::string>("action_name", "");
     const auto db = declare_parameter<std::string>("database", "");
     epoch = declare_parameter<std::string>("process_epoch", "");
-    mailbox = static_cast<std::size_t>(declare_parameter("mailbox_capacity", 16));
-    execution_run_id = declare_parameter<std::string>("execution_run_id", "");
-    execution_namespace = declare_parameter<std::string>("execution_namespace", get_namespace());
+    const auto mailbox = static_cast<std::size_t>(declare_parameter("mailbox_capacity", 16));
+    const auto execution_run_id = declare_parameter<std::string>("execution_run_id", "");
+    const auto execution_namespace = declare_parameter<std::string>("execution_namespace", get_namespace());
     if (!valid_identifier(execution_run_id) || execution_namespace != get_namespace()) {
       throw std::runtime_error("execution run/namespace mismatch");
     }
@@ -447,7 +452,7 @@ public:
     catalog = std::make_unique<StationCatalog>(station_catalog);
     monitor = std::make_unique<DeliveryMonitor>(
         shared_from_this(), *catalog,
-        DeliveryMonitorConfig{execution_run_id, epoch, execution_namespace,
+        DeliveryMonitorConfig{epoch, execution_namespace,
                               test_mode ? execution_namespace : std::string(""), action, test_mode});
     adapter_config.source_now_ns = [this] { return monitor->source_time_ns(); };
 
@@ -528,15 +533,14 @@ public:
             delivery_drive(s);
             auto r = s.get_active_record();
             if (!r) {
-              return Decision{};
+              return;
             }
             auto e = ev(*r, Kind::ExecutionRenew,
                         "lease-health-" + epoch + "-" + std::to_string(r->version));
             e.execution_verified = true;
             e.detail = "owner transaction completed; renewal intent";
-            auto d = s.apply(e);
+            s.apply(e);
             s.dispatch();
-            return d;
           });
           health_at = Clock::now();
         } catch (const std::exception &e) {

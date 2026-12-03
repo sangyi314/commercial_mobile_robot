@@ -17,9 +17,37 @@ namespace cmr::mission {
 using GateState = cmr_interfaces::msg::GateState;
 namespace x = cmr::execution;
 
+namespace {
+bool map_matches(const nav_msgs::msg::OccupancyGrid &map, const MapIdentity &expected) {
+  const auto &info = map.info;
+  const auto &origin = info.origin;
+  const auto &q = origin.orientation;
+  const auto near = [](double actual, double frozen) {
+    return std::abs(actual - frozen) < 1e-7;
+  };
+  const double z = std::sin(expected.origin_yaw / 2);
+  const double w = std::cos(expected.origin_yaw / 2);
+  // The two quaternion signs represent the same planar rotation.
+  const bool rotation_matches = near(q.x, 0.) && near(q.y, 0.)
+                                && ((near(q.z, z) && near(q.w, w))
+                                    || (near(q.z, -z) && near(q.w, -w)));
+  if (map.header.frame_id != "map" || info.width != expected.width
+      || info.height != expected.height || !near(info.resolution, expected.resolution)
+      || !near(origin.position.x, expected.origin_x) || !near(origin.position.y, expected.origin_y)
+      || !rotation_matches
+      || map.data.size() != static_cast<std::size_t>(expected.width) * expected.height) {
+    return false;
+  }
+  return bytes_sha256(std::string(reinterpret_cast<const char *>(map.data.data()), map.data.size()))
+         == expected.grid_sha256;
+}
+} // namespace
+
 struct DeliveryMonitor::Impl {
+  explicit Impl(MapIdentity expected) : expected_map(std::move(expected)) {}
+
   rclcpp::Node::WeakPtr node;
-  const StationCatalog *catalog;
+  const MapIdentity expected_map;
   DeliveryMonitorConfig config;
   std::unique_ptr<tf2_ros::Buffer> buffer;
   std::unique_ptr<tf2_ros::TransformListener> listener;
@@ -95,9 +123,8 @@ struct DeliveryMonitor::Impl {
 
 DeliveryMonitor::DeliveryMonitor(rclcpp::Node::SharedPtr node, const StationCatalog &catalog,
                                  DeliveryMonitorConfig config)
-    : p(std::make_unique<Impl>()) {
+    : p(std::make_unique<Impl>(catalog.map_identity())) {
   p->node = node;
-  p->catalog = &catalog;
   p->config = std::move(config);
   p->buffer = std::make_unique<tf2_ros::Buffer>(node->get_clock());
   p->listener = std::make_unique<tf2_ros::TransformListener>(*p->buffer, node, false);
@@ -138,12 +165,11 @@ DeliveryMonitor::DeliveryMonitor(rclcpp::Node::SharedPtr node, const StationCata
         if (!p->is_expected_publisher(p->topic("map"), "map_server", i)) {
           return;
         }
-        p->map_valid =
-         s->header.frame_id == "map"
-        && s->info.width > 0
-        && s->info.height > 0
-        && s->data.size() ==
-        static_cast<std::size_t>(s->info.width) * s->info.height;
+        try {
+          p->map_valid = map_matches(*s, p->expected_map);
+        } catch (...) {
+          p->map_valid = false;
+        }
       });
   p->amcl = node->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
       p->topic("amcl_pose"), rclcpp::QoS(1).reliable().transient_local(),

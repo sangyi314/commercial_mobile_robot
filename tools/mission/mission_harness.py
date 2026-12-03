@@ -109,6 +109,7 @@ class DeliveryCase(ProcessCase):
   ref=lambda f:{'path':str((root/f).resolve()),'sha256':hashlib.sha256((root/f).read_bytes()).hexdigest()}
   pose=lambda x:{'frame':'map','position':{'x':x,'y':0.,'z':0.},'orientation':{'x':0.,'y':0.,'z':0.,'w':1.}}
   mp=ref('map.yaml');im=ref('map.pgm');self.catalog=root/'catalog.json';self.catalog.write_text(json.dumps({'schema_version':1,'map_version':'map','station_version':'stations','map':{'yaml_path':mp['path'],'yaml_sha256':mp['sha256'],'image_path':im['path'],'image_sha256':im['sha256'],'metadata':{'width':100,'height':100,'resolution':.05,'origin_x':0.,'origin_y':0.,'origin_yaw':0.,'grid_sha256':hashlib.sha256(bytes(10000)).hexdigest()}},'bt':ref('bt.xml'),'bounds':{'min_x':-1.,'max_x':1.,'min_y':-1.,'max_y':1.},'stations':[{'station_id':i,'map_version':'map','station_version':'stations','pose':pose(x)} for i,x in [('a',.1),('b',0.)]]}))
+  self.map_first_cell=0
   next_map=0.
   def source():
    nonlocal next_map
@@ -131,7 +132,7 @@ class DeliveryCase(ProcessCase):
     grid.info.width=grid.info.height=100
     grid.info.resolution=.05
     grid.info.origin.orientation.w=1.
-    grid.data=[0]*10000
+    grid.data=[self.map_first_cell]+[0]*9999
     self.map_pub.publish(grid)
     next_map=now+.5
    amcl=PoseWithCovarianceStamped();amcl.header.stamp=clock.clock;amcl.header.frame_id='map';amcl.pose.pose=o.pose.pose;amcl.pose.covariance[0]=amcl.pose.covariance[7]=amcl.pose.covariance[35]=.01;self.amcl_pub.publish(amcl)
@@ -238,10 +239,12 @@ class DeliveryCase(ProcessCase):
   stamp=time.monotonic()
   self.records.append({'fault':name,'time_monotonic':stamp})
   return stamp
- def healthy(self):
+ def health(self):
   lines=(self.root/'mission.log').read_text().splitlines()
   values=[line.removeprefix('DELIVERY_HEALTH ') for line in lines if line.startswith('DELIVERY_HEALTH ')]
-  return bool(values and json.loads(values[-1])['qualified'])
+  return json.loads(values[-1]) if values else {}
+ def healthy(self):
+  return self.health().get('qualified',False)
  def wait_idle_stop(self):
   def qualified():
    report=self.report

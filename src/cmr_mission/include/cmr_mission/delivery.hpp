@@ -18,6 +18,16 @@ struct Pose2 {
 
 Pose2 checked_pose(const Json &);
 
+struct MapIdentity {
+  std::uint32_t width;
+  std::uint32_t height;
+  double resolution;
+  double origin_x;
+  double origin_y;
+  double origin_yaw;
+  std::string grid_sha256;
+};
+
 class StationCatalog final{
   Json value;
   std::string fingerprint;
@@ -25,9 +35,7 @@ class StationCatalog final{
 public:
   explicit StationCatalog(const std::string &path);
 
-  const Json &description() const {
-    return value;
-  }
+  MapIdentity map_identity() const;
 
   const std::string &sha256() const {
     return fingerprint;
@@ -49,7 +57,6 @@ struct PoseObservation {
 
 struct ArrivalDecision {
   bool arrived{false};
-  std::string reason;
   double position_error{};
   double yaw_error{};
   std::int64_t from_ns{};

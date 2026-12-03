@@ -208,6 +208,14 @@ StationCatalog::StationCatalog(const std::string &path)
   }
 }
 
+MapIdentity StationCatalog::map_identity() const {
+  const auto &metadata = value.at("map").at("metadata");
+  return {metadata.at("width").get<std::uint32_t>(), metadata.at("height").get<std::uint32_t>(),
+          metadata.at("resolution").get<double>(), metadata.at("origin_x").get<double>(),
+          metadata.at("origin_y").get<double>(), metadata.at("origin_yaw").get<double>(),
+          metadata.at("grid_sha256").get<std::string>()};
+}
+
 bool StationCatalog::resource_hashes_match() const {
   try {
     const auto &m = value.at("map");
@@ -284,9 +292,7 @@ ArrivalDecision ArrivalWindow::evaluate(const Pose2 &target, const std::string &
                                         std::int64_t stop_from, std::int64_t stop_to,
                                         std::int64_t source_now, std::int64_t now) const {
   ArrivalDecision d;
-  d.reason = "ARRIVAL_WINDOW_UNKNOWN";
   if (discontinuity) {
-    d.reason = "LOCALIZATION_JUMP_OR_CLOCK_ROLLBACK";
     return d;
   }
   if (!pose_good(target) || samples.empty() || terminal <= 0 || stop_from < terminal
@@ -317,7 +323,6 @@ ArrivalDecision ArrivalWindow::evaluate(const Pose2 &target, const std::string &
     double pos = std::hypot(s.pose.x - target.x, s.pose.y - target.y);
     double yaw = std::abs(angle(s.pose.yaw - target.yaw));
     if (pos > .25 || yaw > .25) {
-      d.reason = "OUTSIDE_ARRIVAL_TOLERANCE";
       return d;
     }
     if (!d.samples) {
@@ -329,7 +334,6 @@ ArrivalDecision ArrivalWindow::evaluate(const Pose2 &target, const std::string &
     d.yaw_error = yaw;
   }
   d.arrived = d.samples >= 5 && d.to_ns - d.from_ns >= 1000000000LL;
-  d.reason = d.arrived ? "ARRIVED" : "ARRIVAL_SPAN_SHORT";
   return d;
 }
 } // namespace cmr::mission

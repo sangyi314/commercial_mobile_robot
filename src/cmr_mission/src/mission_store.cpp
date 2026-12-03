@@ -620,9 +620,7 @@ void Store::dispatch() {
         }
         const auto leg = e.operation.find(".return") != std::string::npos ? "return" : "outbound";
         e.navigation_payload = Json{{"target", r->snapshot.at(leg).at("pose")},
-                                    {"bt", r->snapshot.at("bt")},
-                                    {"map", r->snapshot.at("map")},
-                                    {"catalog_sha256", r->snapshot.at("catalog_sha256")}}
+                                    {"bt", r->snapshot.at("bt")}}
                                    .dump();
       }
       if (e.kind == EffectKind::Send || e.kind == EffectKind::SendAuthorized

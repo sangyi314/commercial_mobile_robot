@@ -7,7 +7,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <vector>
 namespace cmr::execution {
 using Ms=std::int64_t;using Ns=std::int64_t;
 enum class State{Disarmed,Armed,Stopping,FaultLatched};

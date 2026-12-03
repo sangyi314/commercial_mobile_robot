@@ -14,7 +14,7 @@ flowchart LR
  Fake --> Callbacks[单线程executor回调]
  Callbacks --> Correlation[身份与有界关联]
  Correlation --> Q
- Fixture[独立synthetic证据Service] --> Q
+ Evidence[ExecutionPort 接收 Gate 和 Observer 证据] --> Q
 ```
 
 来源锁定：Nav2 d5d768b7b38a05e7cfd2b6c693b786b402161bed / waypoint_follower.cpp；YASMIN abbe58d9511a79618023a530870f7d1794a829b7 / action_state.hpp；ROS2 rclcpp 7c76a00345f304c7dd145975b872f7ec66a92c9d / rclcpp_action/test/test_client.cpp，blob4371f48a0e46537a4d8bd215d8c6833b620993de。三者Apache-2.0；CMR参考后独立实现，不复制源码。Nav2/YASMIN本轮blob与既有研究一致，没有假定其最新分支或上游API等于本机二进制。
@@ -107,7 +107,7 @@ Store::apply 在业务取消、失败及导航终态时持久化 `Revoke`。Exec
 
 **类与调用：** Fake中的Reentrant Action callback group、MultiThreadedExecutor(3线程)、独立控制服务、wall timer、受mutex保护的Goal表。
 
-**消息、线程与数据流：** goal callback的接受响应屏障有最大5秒上限，condition_variable等待释放mutex；控制服务在其他executor线程可释放。结果必须经控制触发，停止由另一服务fixture注入。
+**消息、线程与数据流：** goal callback的接受响应屏障有最大5秒上限，condition_variable等待释放mutex；控制服务在其他executor线程可释放。结果由控制服务触发。隔离测试使用合成输入，由 Observer 生成停止证据。
 
 **开源取舍：** 参考ROS2官方test_client.cpp的真实协议验证思路，使用rclcpp_action::create_server公共API；没有复制其Fibonacci测试系统，没有引入Nav2栈。
 

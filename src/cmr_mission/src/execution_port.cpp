@@ -412,6 +412,7 @@ struct ExecutionPort::Impl : std::enable_shared_from_this<Impl> {
                           + " generation=" + std::to_string(r.generation) + " from="
                           + std::to_string(r.from_ros_ns) + " to=" + std::to_string(r.to_ros_ns));
       e.source_generation = r.generation;
+      // The owner derives the evidence deadline from this original receipt.
       e.source_received_steady_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                         deferred_report->received.time_since_epoch())
                                         .count();
@@ -425,8 +426,6 @@ struct ExecutionPort::Impl : std::enable_shared_from_this<Impl> {
       e.drift_m = r.drift_m;
       e.yaw_drift_rad = r.yaw_drift_rad;
       e.evidence_ref = r.evidence_ref;
-      // Owner converts receipt-relative lifetime; no cross-process steady subtraction.
-      e.valid_until = 200;
       if (!verified_stop_evidence(e)) {
         continue;
       }

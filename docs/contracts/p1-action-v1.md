@@ -6,7 +6,7 @@
 
 配送业务通过命名空间下的 DeliveryCommand 服务（`<namespace>/delivery`）提交、查询、取消、确认交接及管理队列。响应由 owner 完成请求处理后发出。提交使用 mission_id 判定幂等，重复订单返回既有记录。队列、响应字段和交接规则见[配送合同](p1-queue-v1.md)。
 
-SyntheticEvent为仅测试模式服务，明确标synthetic，独立于Fake Action Server；提供授权撤销确认、停止、到达、Resolve等事件，不由SUCCEEDED自动触发。正式模式当前缺ExecutionPort实现，启动拒绝，不静默启用fixture。
+隔离协议测试使用 Fake Action Server 和合成传感器输入。租约由 Gate 管理，停止证据由 Observer 验证，到达资格由 DeliveryMonitor 和 ArrivalWindow 判断。
 
 | 资源 | 所有者 |
 |---|---|
@@ -42,7 +42,7 @@ Cancel 和 Handover 的 command_id 作用域为 mission_id，绑定操作和业�
 
 回调关联遇到重复终态不改状态；矛盾终态产生CONFLICTING_TERMINAL审计事件交回owner，按Feedback无状态效果落库。超出有界关联容量锁存故障。高频反馈可丢弃，关闭日志输出feedback_dropped计数。
 
-接受/结果回调执行时也检查单调期限，不能依赖5ms tick先于回调运行。只有关联校验通过的终态才停止该Goal的期限监控。旧operation/attempt的Fatal在owner入口降为STALE_OPERATION_DIAGNOSTIC审计，不得暂停当前返程；旧epoch仍由原合同拒绝。SyntheticEvent的每条任务事实也先核对epoch/operation/attempt/UUID，owner_pause是单独的测试故障开关。
+接受/结果回调执行时也检查单调期限，不能依赖5ms tick先于回调运行。只有关联校验通过的终态才停止该Goal的期限监控。旧operation/attempt的Fatal在owner入口降为STALE_OPERATION_DIAGNOSTIC审计，不得暂停当前返程；旧epoch仍由原合同拒绝。
 
 ## 字段、错误码与测试控制
 
