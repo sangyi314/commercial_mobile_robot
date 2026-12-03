@@ -7,18 +7,18 @@ from tools.delivery.records import decode_record
 from tools.reliability.resources import Resources,RecordingProgress
 from tools.runner.runner_core import write_json
 class ReliabilitySession(DeliverySession):
- def execute(self,work,gz):
+ def execute(self,work):
   self.progress=None
-  try:return self._execute(work,gz)
+  try:return self._execute(work)
   except BaseException as exc:
    path=self.run/'runtime/reliability-window.json'
    if not path.exists():
     now=time.monotonic();p=self.progress;started=p is not None;t0=p['t0'] if started else None
     write_json(path,{'version':1,'started':started,'aborted':True,'error':str(exc),'steady_t0_s':t0,'steady_end_s':now if started else None,'continuous_s':now-t0 if started else None,'scheduled_duration_s':self.p['reliability_v1']['policy']['duration_s'],'offers':p['offers'] if started else [],'submissions':p['submissions'] if started else [],'completed':sorted(p['completed']) if started else [],'handover_source':'synthetic','oracle_stop_assisted':True})
    raise
- def _execute(self,work,gz):
+ def _execute(self,work):
   policy=self.p['reliability_v1']['policy'];self.ids=[];recording=RecordingProgress(self.run,policy['max_record_gap_s']);self.proof('RELIABILITY_INITIAL_IDLE',work);recording.sample(require_advance=True)
-  resources=Resources(self.supervisor,self.run);t0=time.monotonic();end=t0+policy['duration_s'];drain=end+policy['drain_s'];next_sample=t0;submit_index=0;offer_index=0;completed=set();wait_since={};offers=[];submissions=[];samples=[];first=True
+  resources=Resources(self.supervisor,self.run);t0=time.monotonic();end=t0+policy['duration_s'];drain=end+policy['drain_s'];next_sample=t0;submit_index=0;offer_index=0;completed=set();wait_since={};offers=[];submissions=[];samples=[]
   self.progress={'t0':t0,'offers':offers,'submissions':submissions,'completed':completed}
   self.mark('RELIABILITY_READY',{'steady_s':t0,'duration_s':policy['duration_s'],'handover_source':'synthetic'},work)
   path=self.run/'runtime/reliability-samples.jsonl'
@@ -51,7 +51,7 @@ class ReliabilitySession(DeliverySession):
      if sample['rss_bytes']>policy['rss_limit_bytes'] or sample['cpu_percent']>policy['cpu_limit_percent'] or sample['free_bytes']<policy['min_free_bytes']:raise RuntimeError('frozen resource limit exceeded')
      if samples and sample['steady_s']-samples[-1]['steady_s']>policy['max_sample_gap_s']:raise RuntimeError('reliability sampling gap')
      sample.update(recording.sample())
-     first=False;stream.write(json.dumps(sample,allow_nan=False)+'\n');stream.flush();samples.append(sample);next_sample=sample['steady_s']+policy['sample_period_s']
+     stream.write(json.dumps(sample,allow_nan=False)+'\n');stream.flush();samples.append(sample);next_sample=sample['steady_s']+policy['sample_period_s']
     if now>=end:
      if len(completed)==len(self.ids) and submit_index==len(policy['submit_at_s']):break
      if now>=drain:raise TimeoutError('reliability drain budget')

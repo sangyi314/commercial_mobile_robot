@@ -34,7 +34,7 @@ def freeze(output,prefix=None):
   r=subprocess.run(argv,cwd=PROJECT_ROOT,capture_output=True,text=True,timeout=15);commands[' '.join(argv)]={'exit':r.returncode,'stdout':r.stdout,'stderr':r.stderr}
  binaries=[]
  if prefix:
-  for pkg,names in {'cmr_mission':['mission_node','fake_nav2_server','map_identity'],'cmr_execution':['execution_gate','execution_observer','candidate_relay']}.items():
+  for pkg,names in {'cmr_mission':['mission_node','fake_nav2_server','map_identity'],'cmr_execution':['execution_gate','execution_observer']}.items():
    for name in names:
     p=Path(prefix).resolve()/pkg/'lib'/pkg/name
     if not p.is_file():raise ValueError('binary missing '+str(p))

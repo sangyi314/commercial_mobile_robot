@@ -33,8 +33,6 @@ class GateNode : public rclcpp::Node {
 
   std::unique_ptr<Gate> gate;
 
-  Config config;
-
   std::string mode, source, source_ns, report_node;
 
   bool closing{false};
@@ -102,11 +100,8 @@ public:
         "report_node", "execution_observer"
     );
 
-    const auto output = declare_parameter<std::string>(
-        "output_topic", "final"
-    );
-
-    config.tick = declare_parameter("tick_ms", 20);
+    const auto tick_ms = declare_parameter("tick_ms", 20);
+    Config config;
     config.lease = declare_parameter("lease_ms", 300);
     config.challenge = declare_parameter("challenge_ms", 100);
     config.receive_age = declare_parameter("receive_age_ms", 200);
@@ -129,7 +124,6 @@ public:
         "source_node",
         "source_namespace",
         "report_node",
-        "output_topic",
         "tick_ms",
         "lease_ms",
         "challenge_ms",
@@ -179,10 +173,8 @@ public:
           "production unsupported"
       );
 
-    if (output != "final")
-      throw std::runtime_error(
-          "final output must remain within run namespace"
-      );
+    if (tick_ms <= 0)
+      throw std::runtime_error("Gate tick_ms must be positive");
 
     std::ifstream random("/proc/sys/kernel/random/uuid");
 
@@ -420,14 +412,14 @@ public:
     );
 
     timer = create_wall_timer(
-        std::chrono::milliseconds(config.tick),
-        [this] {
+        std::chrono::milliseconds(tick_ms),
+        [this, receive_age = config.receive_age] {
           if (pending) {
             const auto stamp = pending->value.stamp;
 
             if (
                 stamp <= gate->ros() ||
-                now() - pending->received >= config.receive_age
+                now() - pending->received >= receive_age
             ) {
               gate->candidate(
                   pending->value,

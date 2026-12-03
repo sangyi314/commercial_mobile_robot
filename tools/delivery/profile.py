@@ -84,10 +84,7 @@ def prepare(base_profile,prefix,output,suffix,run_prefix='p104_20261103'):
    target=p3root/(k+'.yaml');target.write_text(Path(p3['methods'][k]['config']).read_text().replace(old,ns));p3['methods'][k].update(config=str(target),sha256=digest(target))
   bridge=p3root/'bridge.yaml';bridge.write_text(Path(p3['execution_v1']['bridge']).read_text().replace(old,ns));p3['execution_v1']['bridge']=str(bridge)
   scene=json.loads(Path(template['scenario']).read_text());scene['resources']['world']={**scene['resources']['world'],**p3['files']['world']};scene['task']['common_constraints_ref']={**scene['task']['common_constraints_ref'],**p3['files']['constraints']};write_json(p3root/'scenario.json',scene);write_json(p3root/'profile.json',p3)
-  bt=root/'delivery.bt.xml';bt.write_text(BT);source_goal=json.loads(Path(base['files']['goal']['path']).read_text());source_home=json.loads(Path(base['files']['initialpose']['path']).read_text())
-  def pose(p):return {'frame':'map','position':p['position'],'orientation':p['orientation']}
-  target=pose(source_goal['pose']['pose']);home=pose(source_home['pose']['pose']);middle=copy.deepcopy(home);middle['position']['x']=(target['position']['x']+home['position']['x'])/2;middle['position']['y']=(target['position']['y']+home['position']['y'])/2
-  map_version='tb3map_'+base['files']['map_yaml']['sha256'][:12];station_version='p104_stations_v1';origin=metadata
+  bt=root/'delivery.bt.xml';bt.write_text(BT)
   catalog=copy.deepcopy(source_catalog);catalog['bt']={'path':str(bt),'sha256':digest(bt)};write_json(root/'stations.v1.json',catalog)
   p4=copy.deepcopy(p3);p4['profile_version']=4;p4['launch'].update(navigation='navigation_delivery.launch.py',navigation_package='cmr_mission');p4['execution_v1'].update(nodes=[n for n in NODES if n!='waypoint_follower'],owner_epoch=rid+'_mission',goal_owner='Mission NavigationAdapter only',lease_owner='real Mission ExecutionPort; no fixture')
   for k in ['mppi','dwb']:

@@ -32,8 +32,8 @@ def main():
  rclpy.init();out.mkdir(parents=True,exist_ok=False)
  (out/'manifest.json').write_text(json.dumps({'suite':suite,'suite_sha256':hashlib.sha256(Path(args.suite).read_bytes()).hexdigest(),'prefix':str(prefix),'supervisor_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'synthetic':True,'domain':72},indent=2))
  class Case(ProcessCase):
-  def __init__(self,root,label,config=None):
-   self.root=root;root.mkdir(parents=True,exist_ok=False);self.prefix=prefix;self.bin=prefix/'cmr_mission/lib/cmr_mission';self.name='p103_'+uuid.uuid4().hex[:12]+'_'+label;self.ns='/cmr_test/'+self.name;self.action=self.ns+'/navigate_to_pose';self.config=config or {};self.procs=[];self.seq=0;self.records=[];self.node=rclpy.create_node('execution_sink',namespace=self.ns);self.db=root/'mission.db';self.server=None;self.mission=None
+  def __init__(self,root,label):
+   self.root=root;root.mkdir(parents=True,exist_ok=False);self.prefix=prefix;self.name='p103_'+uuid.uuid4().hex[:12]+'_'+label;self.ns='/cmr_test/'+self.name;self.procs=[];self.records=[];self.node=rclpy.create_node('execution_sink',namespace=self.ns);self.db=root/'mission.db'
    self.lease_client=self.node.create_client(ExecutionLease,self.ns+'/lease')
    self.scan_graph();self.state=None;self.report=None;self.outputs=[];self.states=[];self.source_on=True;self.odom_on=True;self.candidate_on=True;self.pause=False;self.offset=0;self.fixed_stamp=None;self.extra_u=None;self.bad_candidate_time=None;self.bad_clock_time=None;self.candidate_frame='base_footprint';self.held=Twist();self.x=0.;self.yaw=0.;self.clock_ns=10000000000;self.last_source=time.monotonic();self.started=self.last_source;self.nonce=0;self.lease_id='';self.identity=None;self.grant_request=None;self.grant=None
    qos=QoSProfile(depth=10,reliability=ReliabilityPolicy.RELIABLE,durability=DurabilityPolicy.VOLATILE)
@@ -67,7 +67,7 @@ def main():
      self.candidate_pub.publish(cmd);record('candidate',cmd)
    self.timer=self.node.create_timer(.02,source_tick)
    self.observer=self.start('execution_observer',{'mode':'sink','use_sim_time':False},'observer')
-   params={'mode':'sink','use_sim_time':False,'run_id':self.name,'owner_epoch':self.name,'source_node':'execution_sink'};params.update(self.config)
+   params={'mode':'sink','use_sim_time':False,'run_id':self.name,'owner_epoch':self.name,'source_node':'execution_sink'}
    self.gate=self.start('execution_gate',params,'gate');self.wait_service(self.lease_client);self.wait(lambda:self.state is not None)
   def start(self,name,params,tag):
    folder='cmr_execution' if name.startswith('execution_') else 'cmr_mission';cmd=[str(self.prefix/folder/'lib'/folder/name),'--ros-args','-r','__ns:='+self.ns,'-r','clock:=/clock']
@@ -76,10 +76,9 @@ def main():
   def spin(self,seconds):
    until=time.monotonic()+seconds
    while time.monotonic()<until:rclpy.spin_once(self.node,timeout_sec=.01)
-  def request_lease(self,operation,identity=None,request=None):
-   q=request or ExecutionLease.Request();q.operation=operation
-   if request is None:
-    self.nonce+=1;q.request_id='request_'+str(self.nonce);q.request_seq=self.nonce;q.identity=identity or self.identity or ExecutionIdentity();q.lease_id=self.lease_id;q.old_goal_resolved=True
+  def request_lease(self,operation,identity=None):
+   q=ExecutionLease.Request();q.operation=operation
+   self.nonce+=1;q.request_id='request_'+str(self.nonce);q.request_seq=self.nonce;q.identity=identity or self.identity or ExecutionIdentity();q.lease_id=self.lease_id;q.old_goal_resolved=True
    return q
   def lease_call(self,q):return self.call(self.lease_client,q,3)
   def arm(self):
@@ -122,7 +121,7 @@ def main():
  def E02(c):
   c.arm();c.wait(c.nonzero);assert any(m.linear.x==.1 and m.angular.z==0 for t,m in c.outputs);r=c.revoke();assert r.code=='REVOKED';c.wait(lambda:c.state.state=='STOPPING');t=c.record_fault('explicit_revoke_ACK');c.spin(.15);assert c.zero_after(t) and all(m.linear.x==0 and m.angular.z==0 for m in c.zero_after(t));c.wait(lambda:stopped(c),5)
  def E03(c):
-  c.arm();deadline=c.grant.deadline_gate_ms;c.spin(.02);assert c.lease_call(c.grant_request).deadline_gate_ms==deadline;bad=ExecutionLease.Request();bad=type(c.grant_request)();
+  c.arm();deadline=c.grant.deadline_gate_ms;c.spin(.02);assert c.lease_call(c.grant_request).deadline_gate_ms==deadline;bad=ExecutionLease.Request();
   for k,v in dic(c.grant_request).items():
    if k!='identity':setattr(bad,k,v)
   bad.identity=c.grant_request.identity;bad.request_seq+=1;assert c.lease_call(bad).code=='REQUEST_CONFLICT';r,q=c.renew();assert r.code=='RENEWED';d=r.deadline_gate_ms;c.spin(.02);assert c.lease_call(q).deadline_gate_ms==d;old=c.request_lease('challenge_renew');ch=c.lease_call(old);old.operation='renew';old.challenge=ch.challenge;c.spin(.12);assert c.lease_call(old).code=='CHALLENGE_EXPIRED';c.revoke();assert c.lease_call(q).state=='STOPPING';assert c.lease_call(c.grant_request).state=='STOPPING'
@@ -189,7 +188,7 @@ def main():
   c.arm();c.wait(c.nonzero);c.revoke();old_generation=c.state.generation;c.wait(lambda:stopped(c),5);r=c.lease_call(c.request_lease('reset'));assert r.code=='RESET_DISARMED';c.fixed_stamp=c.clock_ns;c.arm();c.spin(.15);assert c.state.generation>old_generation and not any(m.linear.x!=0 for m in c.zero_after(time.monotonic()-.1))
  def E16(c):
   c.arm();c.revoke();r=c.lease_call(c.request_lease('reset'));assert r.code=='RESET_UNQUALIFIED';assert not c.state.allowed
-  for tag,params in [('invalid-mode',{'mode':'production','use_sim_time':False}),('bad-lease',{'mode':'sink','use_sim_time':False,'run_id':c.name,'owner_epoch':c.name,'source_node':'execution_sink','lease_ms':0}),('unknown-option',{'mode':'sink','use_sim_time':False,'run_id':c.name,'owner_epoch':c.name,'source_node':'execution_sink','unexpected_option':1})]:
+  for tag,params in [('invalid-mode',{'mode':'production','use_sim_time':False}),('bad-lease',{'mode':'sink','use_sim_time':False,'run_id':c.name,'owner_epoch':c.name,'source_node':'execution_sink','lease_ms':0}),('bad-tick',{'mode':'sink','use_sim_time':False,'run_id':c.name,'owner_epoch':c.name,'source_node':'execution_sink','tick_ms':0}),('unknown-option',{'mode':'sink','use_sim_time':False,'run_id':c.name,'owner_epoch':c.name,'source_node':'execution_sink','unexpected_option':1})]:
    p=c.start('execution_gate',params,tag);p.expected_exit=2;p.wait(timeout=5);assert p.returncode==2
   p=c.start('execution_observer',{'mode':'simulation','use_sim_time':False},'observer-invalid-domain');p.expected_exit=2;p.wait(timeout=5);assert p.returncode==2
  def E04(c):

@@ -9,7 +9,7 @@ class GateSession:
   ns=self.e['namespace'];bins={k:{**v,'path':str(run/'artifacts'/(k+'.binary'))} for k,v in self.e['binaries'].items()};base=['--ros-args','-r','__ns:='+ns,'-r','clock:=/clock','-r','odom:=/odom','-p','use_sim_time:=false']
   self.gate=supervisor.spawn('execution-gate',[bins['execution_gate']['path'],*base,'-p','mode:=simulation','-p','run_id:='+run.name,'-p','owner_epoch:='+self.e['owner_epoch'],'-p','source_node:=collision_monitor','-p','source_namespace:=/','-p','frame:=base_link'],env,run.parents[2])
   self.observer=supervisor.spawn('execution-observer',[bins['execution_observer']['path'],*base,'-p','mode:=simulation'],env,run.parents[2])
-  self.relay=None;self.frozen_source=None
+  self.frozen_source=None
   self.owner=supervisor.spawn('authorization-fixture',[sys.executable,'-B',str(run/'artifacts/tools/execution/owner_fixture.py'),'--run-dir',str(run)],env,run.parents[2],ipc=True)
   self.owner_link=Link(self.owner,run.name,log,supervisor);self.link.hooks.append(self.pump)
  def pump(self):
@@ -109,7 +109,6 @@ class GateSession:
   self.closed=True
   if self.frozen_source:self.supervisor.signal_identity(self.frozen_source,signal.SIGCONT);self.frozen_source=None
   if self.pump in self.link.hooks:self.link.hooks.remove(self.pump)
-  if self.frozen_source:self.supervisor.signal_identity(self.frozen_source,signal.SIGCONT);self.frozen_source=None
   if gz and gz.owned_pause:gz.control(False)
   if self.frozen:self.supervisor.signal_identity(self.owner.birth,signal.SIGCONT);self.frozen=False;self.owner_link.last_heartbeat=time.monotonic()
   self.revoke(work);self.mark('EXECUTION_FAILURE_REVOKED')

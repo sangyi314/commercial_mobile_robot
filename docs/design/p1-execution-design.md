@@ -76,4 +76,4 @@ ros_gz_bridge 的独立 ROS/GZ 端点直接用于派生配置。DiffDrive 8.15.0
 
 源码、commit、许可证与复制/适配分类见 THIRD_PARTY.md。教学问题、可复制命令见 docs/guides/execution-gate.md。
 
-正式速度链已经收敛为CM直连Gate；candidate_relay不在正式路径。Gate/Observer use_sim_time=false，只消费经过校验的Clock数据并用steady/wall驱动，显式关闭隐藏时钟线程。G05通过本轮CM进程短暂停流后恢复验证不自动续航。独立到达验收0.25m/0.25rad，外层Goal checker与DWB内部XY窗口都收紧为0.18m，防止只旋转的判据冲突。
+正式速度链由 Collision Monitor 直连 Gate。Gate/Observer use_sim_time=false，只消费经过校验的Clock数据并用steady/wall驱动，显式关闭隐藏时钟线程。G05通过本轮CM进程短暂停流后恢复验证不自动续航。独立到达验收0.25m/0.25rad，外层Goal checker与DWB内部XY窗口都收紧为0.18m，防止只旋转的判据冲突。

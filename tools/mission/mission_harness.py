@@ -55,7 +55,7 @@ class ProcessCase:
   if result is None:raise RuntimeError('service returned no response')
   self.records.append({'request':dic(request),'response':dic(result),'time_monotonic':time.monotonic(),'service':client.srv_name});return result
  def ctrl(self,op,value=0,goal=''):
-  q=FakeControl.Request();q.command=op;q.case_id=self.name;q.goal_uuid=goal;q.value_ms=value;return self.call(self.control,q)
+  q=FakeControl.Request();q.command=op;q.goal_uuid=goal;q.value_ms=value;return self.call(self.control,q)
  def expect_state(self,state):self.wait(lambda:self.query().state==state)
  def accepted(self):self.wait(lambda:bool(self.query().goal_uuid));return self.query()
  def event_count(self,kind=None,contains=None):

@@ -5,9 +5,9 @@ from pathlib import Path
 from tools.runner.runner_core import write_json
 from tools.execution.runner_gate import GateSession
 class DeliverySession:
- def __init__(self,supervisor,run,p,env,log,link,Link):
+ def __init__(self,supervisor,run,p,env,log,link):
   self.supervisor=supervisor;self.run=Path(run);self.p=p;self.e=p['execution_v1'];self.d=p['delivery_v1'];self.env=env;self.log=log;self.link=link
-  self.failure=None;self.stop=None;self.allow_clock_pause=False;self.closed=False;self.owner=None;self.case_done=False;self.activated=False;self.seq=0;self.statuses={};self.proofs=[];self.trigger=None
+  self.failure=None;self.stop=None;self.allow_clock_pause=False;self.owner=None;self.case_done=False;self.activated=False;self.seq=0;self.statuses={};self.proofs=[];self.trigger=None
   self.catalog=json.loads((run/'artifacts/stations.v1.json').read_text());self.ids=[run.name+'_m1',run.name+'_m2']
   base=['--ros-args','-r','__ns:='+self.e['namespace'],'-r','clock:=/clock','-r','odom:=/odom','-p','use_sim_time:=false']
   binary=lambda n:str(run/'artifacts'/(n+'.binary'))
@@ -24,7 +24,7 @@ class DeliverySession:
  def mark(self,name,data,budget):return self.link.rpc('mark',{'name':name,'data':data},budget.child(3))
  def start_owner(self,budget,restart=False):
   epoch=self.e['owner_epoch']+('_restart' if restart else '')
-  params={'test_mode':False,'use_sim_time':False,'execution_run_id':self.run.name,'execution_namespace':self.e['namespace'],'process_epoch':epoch,'action_name':'/navigate_to_pose','station_catalog':str(self.run/'artifacts/stations.v1.json'),'database':str(self.run/'runtime/mission.db'),'queue_capacity':4,'task_ms':self.d['policy']['task_ms'],'handover_ms':self.d['policy']['handover_ms'],'execute_ms':150000}
+  params={'test_mode':False,'use_sim_time':False,'execution_run_id':self.run.name,'execution_namespace':self.e['namespace'],'process_epoch':epoch,'action_name':'/navigate_to_pose','station_catalog':str(self.run/'artifacts/stations.v1.json'),'database':str(self.run/'runtime/mission.db'),'queue_capacity':self.d['policy']['queue_capacity'],'task_ms':self.d['policy']['task_ms'],'handover_ms':self.d['policy']['handover_ms'],'execute_ms':150000}
   argv=[str(self.run/'artifacts/mission_node.binary'),'--ros-args','-r','__ns:='+self.e['namespace']]
   for k,v in params.items():argv+=['-p',k+':='+(str(v).lower() if isinstance(v,bool) else str(v))]
   self.owner=self.supervisor.spawn('mission-restarted' if restart else 'mission',argv,self.env,self.run.parents[2])
@@ -77,7 +77,7 @@ class DeliverySession:
   else:
    r=self.command('handover',id,budget,handover_id=q['handover_id'],handover_entry_version=q['handover_entry_version'],source='synthetic')
    if r['code']!='CONFIRMED':raise RuntimeError('handover rejected '+str(r))
- def execute(self,work,gz):
+ def execute(self,work):
   case=self.d['case'];one,two=self.ids;self.submit(one,work)
   if case in ['G05','G06']:
    q=self.submit(two,work)
@@ -133,7 +133,6 @@ class DeliverySession:
    if q['state'] and q['state'] not in ['COMPLETED','FAILED','CANCELED']:self.command('cancel',id,budget)
   self.proof('DELIVERY_ABNORMAL_FINISH',budget)
  def close(self,budget):
-  self.closed=True
   if self.owner and not self.owner.closed:self.supervisor.close(self.owner,budget,grace=5)
   for item in [self.gate,self.observer]:self.supervisor.close(item,budget,grace=5)
  def report(self,cleanup,bag,contract):

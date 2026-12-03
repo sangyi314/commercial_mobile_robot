@@ -38,7 +38,7 @@ def evaluate(rows,after,now=None):
  return result
 
 
-def normal_behavior(rows,actions,goal,parameters,limits):
+def normal_behavior(rows,actions,goal,limits):
  """Derived chain: periodic zeros cannot use P0 last-publication+0.5s rule."""
  terminal=[a for a in actions if a['kind']=='terminal'][-1];sent=[a for a in actions if a['kind']=='dispatch'];accepted=[a for a in actions if a['kind']=='response'];t=terminal['monotonic_s'];sim=terminal['ros_s']
  markers=[r for r in rows if r['kind']=='execution_marker' and r['data']['name']=='EXECUTION_NORMAL_REVOKED']

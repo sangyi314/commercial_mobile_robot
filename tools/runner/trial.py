@@ -245,7 +245,7 @@ def main():
     from tools.delivery.session import DeliverySession
     if p.get('reliability_v1'):
      from tools.reliability.session import ReliabilitySession as DeliverySession
-    execution=DeliverySession(supervisor,run,p,env,log,link,WorkerLink)
+    execution=DeliverySession(supervisor,run,p,env,log,link)
    else:
     from tools.execution.runner_gate import GateSession
     execution=GateSession(supervisor,run,p,env,log,link,WorkerLink)
@@ -274,12 +274,13 @@ def main():
   recorder_options=recording_args(p,run)
   objects['recorder']=supervisor.spawn('recorder',['ros2','bag','record','--storage','mcap','--output',str(run/'bag'),'--use-sim-time','--node-name',recorder_name,'--qos-profile-overrides-path',str(run/'artifacts/recording_qos.yaml'),*recorder_options,'--include-hidden-topics','--topics',*p['recording']['topics']],env,ROOT)
   rpc('recorder',{'name':recorder_name,'topics':['/clock','/tf','/tf_static','/scan','/odom','/initialpose','/cmr_experiment/events']},startup.child(15));rpc('mark',{'name':'RECORDING_START'},startup.child(3))
-  common=['params_file:='+str(run/'artifacts/config.yaml'),'use_sim_time:=true','autostart:=false','use_composition:=False','use_respawn:=False']
-  phase('LOCALIZE');objects['localization']=supervisor.spawn('localization',['ros2','launch','--noninteractive','nav2_bringup','localization_launch.py',*common,'map:='+p['files']['map_yaml']['path']],env,ROOT);manager_started.append('localization')
+  common=['params_file:='+str(run/'artifacts/config.yaml'),'autostart:=false','use_composition:=False','use_respawn:=False']
+  stock_clock=['use_sim_time:=true']
+  phase('LOCALIZE');objects['localization']=supervisor.spawn('localization',['ros2','launch','--noninteractive','nav2_bringup','localization_launch.py',*common,*stock_clock,'map:='+p['files']['map_yaml']['path']],env,ROOT);manager_started.append('localization')
   rpc('manager',{'phase':'localization','command':'STARTUP'},startup.child(55))
   if args.fault=='withhold-initial-pose':rpc('withhold',{},startup.child(p['budgets']['fault_initialpose']))
   rpc('localize',{},startup.child(30))
-  objects['navigation']=supervisor.spawn('navigation',['ros2','launch','--noninteractive',p['launch'].get('navigation_package','nav2_bringup'),p['launch']['navigation'],*common,*(['disabled_goal_pose:='+p['execution_v1']['namespace']+'/disabled_goal_pose'] if delivery else [])],env,ROOT);manager_started.append('navigation')
+  objects['navigation']=supervisor.spawn('navigation',['ros2','launch','--noninteractive',p['launch'].get('navigation_package','nav2_bringup'),p['launch']['navigation'],*common,*([] if execution else stock_clock),*(['disabled_goal_pose:='+p['execution_v1']['namespace']+'/disabled_goal_pose'] if delivery else [])],env,ROOT);manager_started.append('navigation')
   rpc('manager',{'phase':'navigation','command':'STARTUP'},startup.child(60));phase('NAV_READY');rpc('nav_ready',{},startup.child(30));rpc('recorder',{'name':recorder_name,'topics':p['recording']['topics']},startup.child(15));update({'type':'READY'})
   if args.p2_profile and 'p2-estimation' in objects:
    dump=supervisor.spawn('p2-ekf-parameters',[sys.executable,'-B',str(ROOT/'tools/p2/capture_ekf_parameters.py'),'--run',str(run),'--output',str(run/'runtime/p2-ekf-parameters.json')],env,ROOT,critical=False)
@@ -289,7 +290,7 @@ def main():
   if execution:execution.prepare(startup)
   if delivery:
    if args.p2_profile:p2.observe_hold(p['p2_v1']['hold_sim_seconds'],run,link,gz,work)
-   phase('WAIT_RESULT');execution.execute(work,gz)
+   phase('WAIT_RESULT');execution.execute(work)
   elif p.get('mode')=='probe':
    dynamic.probe(work)
   else:
@@ -414,7 +415,7 @@ def main():
    log('FINAL_STATE',{'startup':state.startup,'action':state.action,'harness':state.harness,'cleanup':state.cleanup});eventfile.close()
    if manifest and delivery:
     from tools.delivery.records import finalize_session
-    diagnostic=finalize_session(run,manifest,execution,cleanup_ok,bagcheck,state,entry)
+    diagnostic=finalize_session(run,manifest,execution,cleanup_ok,state,entry)
    elif manifest:
     artifacts=[]
     for f in sorted(run.rglob('*')):

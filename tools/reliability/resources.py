@@ -3,7 +3,7 @@
 import os,time,shutil
 from pathlib import Path
 class Resources:
- def __init__(self,supervisor,root):self.owner=supervisor;self.root=root;self.previous={};self.last=None
+ def __init__(self,supervisor,root):self.owner=supervisor;self.root=root;self.previous={}
  def sample(self):
   now=time.monotonic();members={}
   for item in self.owner.owned:

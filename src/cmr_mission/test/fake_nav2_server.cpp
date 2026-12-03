@@ -98,7 +98,7 @@ public:
                                                         Control::Response::SharedPtr response) {
       std::lock_guard<std::mutex> lock(mutex);
       response->success = true;
-      std::cout << "CONTROL case=" << q->case_id << " op=" << q->command << " uuid=" << q->goal_uuid
+      std::cout << "CONTROL op=" << q->command << " uuid=" << q->goal_uuid
                 << std::endl;
       if (q->command == "reject") {
         reject = q->value_ms != 0;

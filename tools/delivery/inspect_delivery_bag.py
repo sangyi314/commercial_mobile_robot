@@ -99,7 +99,7 @@ def arrival_window(poses,detail,record,target):
   if math.dist(a['data']['position'][:2],b['data']['position'][:2])>.1+.5*dt or angular(yaw(a['data']['quaternion_xyzw']),yaw(b['data']['quaternion_xyzw']))>.1+1.5*dt:continuous=False
  result.update(valid=continuous and max(x[0] for x in errors)<=.25 and max(x[1] for x in errors)<=.25,samples=len(selected),max_position_error_m=max(x[0] for x in errors),max_yaw_error_rad=max(x[1] for x in errors),bag_lines=[selected[0]['line'],selected[-1]['line']])
  return result
-def observer_crosscheck(run,proof,observations):
+def observer_crosscheck(proof,observations):
  lo=stamp_ns(proof['from_s']);hi=stamp_ns(proof['to_s'])
  od=[r for r in observations if r['kind']=='odom' and lo<=stamp_ns(r['data']['stamp_s'])<=hi]
  if not span([stamp_ns(r['data']['stamp_s']) for r in od],500000000,3000000000):return {'valid':False,'reason':'observer odom window missing'}
@@ -269,7 +269,7 @@ def inspect(run):
    body_wall=body_receipt_crosscheck(observations,report['data']['from_ros_ns'],report['data']['to_ros_ns']);proof['independent_body_wall_observer']=body_wall
    if not body_wall['valid']:errors.append('independent body receive gap '+proof['attempt'])
  for proof in proofs:
-  cross=observer_crosscheck(run,proof,observations);proof['independent_wall_observer']=cross
+  cross=observer_crosscheck(proof,observations);proof['independent_wall_observer']=cross
   if not cross['valid']:errors.append('independent wall observer gap/zero evidence '+proof['attempt'])
  fault_metrics={}
  if p['delivery_v1']['case'] in ['G03','G06']:

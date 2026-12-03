@@ -61,6 +61,6 @@ Submit 重试使用同一 mission_id 和业务内容。Cancel 或 Handover 重�
 
 Adapter默认readiness/accept/execute/cancel ACK/terminal collect预算分别为1500/1500/10000/1000/3000ms，必须均为正；supervisor按case冻结更短测试值，见trace.json启动参数。owner默认容量16，配置允许1–256；Adapter命令32、关键事件64、早到关联2，邮箱满有明确拒绝/保守故障路径。关闭协议窗口固定1600ms。
 
-FakeControl位于本案namespace的control服务；command支持reject、reject_cancel、delay_accept、release_accept、cancel_delay、success、abort、stats。value_ms用于开关或0–5000ms延迟；case_id用于原始日志关联，goal_uuid指定目标。空UUID表示本案当前活动Goal（不是跨namespace全局取消），仅用于受控单活动测试；监督器与独立审计仍检查所有实际Goal请求。success/abort仅在找到目标时ACK success=true；ACK观察时间由trace的time_monotonic记录，Server日志另给实际CONTROL/ACCEPT_BARRIER/RESULT顺序，不能当物理实时上界。故障退出通过监督器SIGKILL本轮自有进程，不提供任意PID控制服务。
+FakeControl位于本案namespace的control服务；command支持reject、reject_cancel、delay_accept、release_accept、cancel_delay、success、abort、stats。value_ms用于开关或0–5000ms延迟；每案原始记录按独立目录和命名空间归档，goal_uuid 指定目标。空UUID表示本案当前活动Goal（不是跨namespace全局取消），仅用于受控单活动测试；监督器与独立审计仍检查所有实际Goal请求。success/abort仅在找到目标时ACK success=true；ACK观察时间由trace的time_monotonic记录，Server日志另给实际CONTROL/ACCEPT_BARRIER/RESULT顺序，不能当物理实时上界。故障退出通过监督器SIGKILL本轮自有进程，不提供任意PID控制服务。
 
 关闭补充：closing为跨executor/owner的atomic标记；入队但尚未开始的业务在owner检查后返回CLOSED，不形成Mission/Send。NavigationAdapter::begin_shutdown先禁止新的发送，未派发的上下文记录NOT_SENT SHUTDOWN；已有Goal仍精确取消/收尾。关闭用Store::active()在owner查询持久活动槽，不依赖API响应是否已发；关闭入队遇邮箱满会在有限窗口内重试。A18有实际反例和修复后的Release/ASan复测。

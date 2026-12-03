@@ -4,7 +4,7 @@
 
 - 核心：include/cmr_execution/gate.hpp、stop.hpp。
 - ROS：src/gate_node.cpp、stop_observer.cpp。
-- 可选隔离夹具：candidate_relay.cpp，保持值与stamp，SIGUSR1停流、SIGUSR2恢复；无授权能力。正式r20链为Collision Monitor直连Gate，不运行relay；G05短暂暂停本轮CM进程测试停流。
+- Collision Monitor 直接发布候选速度给 Gate。G05 短暂暂停本轮 Collision Monitor 进程来验证停流。
 - 派生导航：launch/navigation_gate.launch.py，明确仿真时间、无 docking、无 composition/respawn、手动生命周期。
 - 真实 Mission 适配位于 cmr_mission，不复制状态机。
 

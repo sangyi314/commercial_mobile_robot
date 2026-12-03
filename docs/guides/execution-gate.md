@@ -101,15 +101,15 @@ python3 -B tools/mission/analyze_stop.py --observations <本轮runtime/observati
 
 ## 显式时钟与真实格式反例
 
-Gate、Observer 和测试 relay 不启用 Node 的隐式 use_sim_time；Gate/Observer 明确拒绝启用并冻结参数。它们消费独立 Clock 数据，用自己的 steady/wall 控制时间，Nav2 与 Bridge 按各自角色使用仿真时间，Mission 从显式 Clock 话题取证。这避免了 rclcpp TimeSource 的隐藏时钟线程和负时间构造异常，不能把 Node 系统时钟当作仿真来源时间。
+Gate 和 Observer 不启用 Node 的隐式 use_sim_time；Gate/Observer 明确拒绝启用并冻结参数。它们消费独立 Clock 数据，用自己的 steady/wall 控制时间，Nav2 与 Bridge 按各自角色使用仿真时间，Mission 从显式 Clock 话题取证。这避免了 rclcpp TimeSource 的隐藏时钟线程和负时间构造异常，不能把 Node 系统时钟当作仿真来源时间。
 
 新增真实 ROS wire 反例覆盖 NaN、Inf、非法差速分量、超限、错误 frame、负/缺失 stamp、nanosec>=1e9、负 Clock、运行后 Clock 回零。注入在已授权且刚续租时发生，120ms内检查零输出和 Gate/Observer 仍存活，不能靠300ms租约自然过期冒充格式检查。原始非有限输入在 JSON 证据里用 nonfinite 标记保留。
 
-每个正式 Gate 仿真 Run 保存 artifacts 下的ELF并核对profile SHA；实际运行execution_gate与execution_observer两份，candidate_relay仅归档为隔离夹具且不在正式链执行。后续开发构建不改变这些 Run 使用的二进制。
+每个正式 Gate 仿真 Run 保存 artifacts 下的ELF并核对profile SHA；当前输入冻结 execution_gate 与 execution_observer 的二进制。后续开发构建不改变这些 Run 使用的二进制。
 
 DWB还有一条必须理解的配置关系：RotateToGoalCritic独立读取FollowPath.xy_goal_tolerance。只收紧外层Goal checker会使内层在0.25m开始只允许旋转，而外层仍要求0.18m，出现未推进。当前两者均为0.18m，外部验收仍0.25m。这是配置一致性修复，不能靠放宽到达验收或Gate期限处理。
 
-正式链采用Collision Monitor直接输出私有candidate到Gate，不使用candidate_relay；该文件只保留为隔离测试夹具。G05短暂SIGSTOP本轮拥有的CM子进程350ms，再恢复以避免lifecycle bond超时；A/B在恢复前应已失效，恢复候选不能自动授权。该变更移除额外测试传输跳数，所有200/300ms期限保持不变。
+正式链采用 Collision Monitor 直接输出私有 candidate 到 Gate。G05短暂SIGSTOP本轮拥有的CM子进程350ms，再恢复以避免lifecycle bond超时；A/B在恢复前应已失效，恢复候选不能自动授权。该变更移除额外测试传输跳数，所有200/300ms期限保持不变。
 
 批量复现：prepare_gate_trials.py生成plan.json后，先执行run_gate_matrix.py --plan <plan.json> --output-dir <新目录> --check，再在已授权且无既有Gazebo的环境运行相同命令去掉--check。audit_gate_trials.py读取关闭后的Run，独立重算A/B/D、世界pose交叉核验与同一观察者延迟；不启动Node或播放bag。
 

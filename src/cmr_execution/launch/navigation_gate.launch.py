@@ -21,4 +21,4 @@ def setup(context):
  nodes.append(Node(package='nav2_lifecycle_manager',executable='lifecycle_manager',name='lifecycle_manager_navigation',output='screen',parameters=[{'use_sim_time':True,'autostart':False,'node_names':[n for p,n in NODES]}]))
  return nodes
 def generate_launch_description():
- return LaunchDescription([DeclareLaunchArgument('params_file'),*[DeclareLaunchArgument(k,default_value=v) for k,v in [('use_sim_time','true'),('autostart','false'),('use_composition','false'),('use_respawn','false')]],OpaqueFunction(function=setup)])
+ return LaunchDescription([DeclareLaunchArgument('params_file'),*[DeclareLaunchArgument(k,default_value=v) for k,v in [('autostart','false'),('use_composition','false'),('use_respawn','false')]],OpaqueFunction(function=setup)])

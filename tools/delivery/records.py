@@ -105,7 +105,7 @@ def validate_references(root,refs):
 def audit_protocol_case(root):
  root=Path(root);r=audit_database(root/'mission.db');trace=json.loads((root/'trace.json').read_text());cleanup=json.loads((root/'cleanup.json').read_text())
  if any('escalation' in x or x.get('exit')!=x.get('expected_exit') for x in cleanup):r['errors'].append('cleanup failure')
- dispatch=[];native_accepted=[]
+ dispatch=[]
  for log in root.glob('mission*.log'):
   for line in log.read_text().splitlines():
    if line.startswith('NAV_DISPATCH '):dispatch.append(json.loads(line[len('NAV_DISPATCH '):]))
@@ -186,7 +186,7 @@ def audit_session(root,recompute_bag=True):
  harness=result.get('harness')=='COMPLETED'
  return {'valid':not errors,'errors':errors,'oracle_stop_assisted':bool(profile['delivery_v1'].get('stop_feedback',{}).get('oracle_stop_assisted')),'business_ok':business,'cleanup_ok':clean,'bag_ok':bag.get('valid') is True,'session_pass':not errors and business and clean and harness,'database':{k:v for k,v in db.items() if k!='events'}}
 
-def finalize_session(root,manifest,session,cleanup,bag,state,entry):
+def finalize_session(root,manifest,session,cleanup,state,entry):
  import time
  from tools.runner.runner_core import write_json,digest
  root=Path(root)

@@ -437,10 +437,11 @@ def main():
    response=service(CancelGoal,'navigate_to_pose/_action/cancel_goal',req,deadline);d=message_to_ordereddict(response);action_record('cancel_response',d);wire('CANCEL_RESPONSE',d,rid);return d
   if op=='stop':
    if terminal is None:return {'observed':False,'reason':'terminal unknown'}
-   goal=strict_json((run/'artifacts/goal.json').read_text());p=strict_json((run/'runtime/all-parameters.json').read_text())['controller_server']
+   goal=strict_json((run/'artifacts/goal.json').read_text())
    if execution:
     from tools.execution.stop_analysis import normal_behavior
-    report=normal_behavior(rows,actions,goal,p,execution["arrival_limits"]);write_json(run/'runtime/behavior.json',report);return report
+    report=normal_behavior(rows,actions,goal,execution["arrival_limits"]);write_json(run/'runtime/behavior.json',report);return report
+   p=strict_json((run/'runtime/all-parameters.json').read_text())['controller_server']
    target=lastclock+8
    wait(lambda:lastclock>=target,deadline,'post-terminal sim-time stop window')
    report=analyze(rows,actions,goal,p,arrival_policy=profile.get('p0_08',{}).get('arrival_policy','last_fresh'));write_json(run/'runtime/behavior.json',report);return report

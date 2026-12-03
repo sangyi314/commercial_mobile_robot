@@ -18,7 +18,7 @@ struct Identity{
 };
 inline bool identifier(const std::string& s){if(s.empty()||s.size()>128)return false;for(unsigned char c:s)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='.'||c=='_'||c=='-'))return false;return true;}
 inline bool valid(const Identity& i){return identifier(i.run)&&identifier(i.gate)&&identifier(i.owner)&&identifier(i.mission)&&identifier(i.operation)&&identifier(i.attempt);}
-struct Config{Ms tick{20},lease{300},challenge{100},receive_age{200},clock_stall{300};Ns source_age{300000000};double max_v{.2},max_w{1.0},radius{.033},track{.287},max_wheel{12};std::string frame{"base_footprint"};};
+struct Config{Ms lease{300},challenge{100},receive_age{200},clock_stall{300};Ns source_age{300000000};double max_v{.2},max_w{1.0},radius{.033},track{.287},max_wheel{12};std::string frame{"base_footprint"};};
 struct Request{std::string verb,id,lease,challenge;Identity who;std::uint64_t seq{0};bool old_resolved{false};
  auto key()const{return std::tie(verb,id,lease,challenge,who.run,who.gate,who.owner,who.mission,who.operation,who.attempt,seq,old_resolved);}
  bool operator==(const Request& b)const{return key()==b.key();}};
@@ -49,7 +49,7 @@ class Gate{
  Reply fail(const std::string& code)const{return {code,"",lease_,deadline_,control_};}
  public:
  Gate(Config cfg,std::string run_id,std::string gate_epoch,std::string owner_epoch):c(std::move(cfg)),run(std::move(run_id)),epoch(std::move(gate_epoch)),owner(std::move(owner_epoch)),clock_epoch_(epoch+".clock.0"){
-  if(!identifier(run)||!identifier(epoch)||!identifier(owner)||c.tick<=0||c.lease<=0||c.challenge<=0||c.receive_age<=0||c.clock_stall<=0||c.source_age<=0||c.lease>60000||c.challenge>c.lease||!std::isfinite(c.max_v)||!std::isfinite(c.max_w)||c.max_v<=0||c.max_w<=0||!cmr::wheel_speed_ok({0,0},c.radius,c.track,c.max_wheel)||c.frame.empty())throw std::invalid_argument("invalid Gate config");
+  if(!identifier(run)||!identifier(epoch)||!identifier(owner)||c.lease<=0||c.challenge<=0||c.receive_age<=0||c.clock_stall<=0||c.source_age<=0||c.lease>60000||c.challenge>c.lease||!std::isfinite(c.max_v)||!std::isfinite(c.max_w)||c.max_v<=0||c.max_w<=0||!cmr::wheel_speed_ok({0,0},c.radius,c.track,c.max_wheel)||c.frame.empty())throw std::invalid_argument("invalid Gate config");
  }
  void trip(const std::string& why,bool latch=false){if(state_==State::FaultLatched)return;clear();state_=latch?State::FaultLatched:State::Stopping;reason_=why;}
  void route(bool good){route_=good;if(!good&&active_)trip("ROUTE_UNQUALIFIED",true);}
