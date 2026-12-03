@@ -152,7 +152,7 @@ struct Event {
   std::int64_t observed_to{0};
   std::int64_t valid_until{0};
 
-  // Internal verified ExecutionPort boundary; not supplied by MissionCommand or fixture.
+  // Set by the verified ExecutionPort boundary.
   bool execution_verified{false};
   bool continuous_zero{false};
   bool source_fresh{false};

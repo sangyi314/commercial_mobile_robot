@@ -4,7 +4,7 @@
 
 ## API与所有权
 
-MissionCommand服务合并Submit/Query/Cancel/Handover四种操作，必需字段是schema_version、业务字段、稳定command_id、expected_state_version；Query不要求command_id。返回code/state/version/pending/operation/attempt/UUID。响应延后至owner事务完成；入队不是ACCEPTED。提交通过原Store，重复订单返回既有记录。Cancel/Handover命令ID在事件记录内绑定请求内容，重复不增加effect，内容冲突拒绝。
+配送业务通过命名空间下的 DeliveryCommand 服务（`<namespace>/delivery`）提交、查询、取消、确认交接及管理队列。响应由 owner 完成请求处理后发出。提交使用 mission_id 判定幂等，重复订单返回既有记录。队列、响应字段和交接规则见[配送合同](p1-queue-v1.md)。
 
 SyntheticEvent为仅测试模式服务，明确标synthetic，独立于Fake Action Server；提供授权撤销确认、停止、到达、Resolve等事件，不由SUCCEEDED自动触发。正式模式当前缺ExecutionPort实现，启动拒绝，不静默启用fixture。
 
@@ -36,7 +36,7 @@ ROS2 rclcpp_action/client.hpp、create_client.hpp、rclcpp/any_service_callback.
 
 ## 实施补充
 
-command_id作用域为mission_id，Submit幂等键仍为mission_id；Cancel/Handover的操作名与expected_state_version作为稳定内容落在原events中，重复查询先比较内容再返回，不新增effects。Event.detail追加审计文本，Record编码与数据库user_version保持1，P0 schema不变。新增CanceledResult仅追加事件枚举，不增业务状态。
+Cancel 和 Handover 的 command_id 作用域为 mission_id，绑定操作和业务内容。相同请求返回已持久化的决定，不重复生成 effects。CanceledResult 记录已取消的 Action 终态。
 
 取消应答期限cancel_ms与终态收尾collect_ms分开配置；执行总期限execute_ms自本次async_send_goal计时（包含接受等待），readiness另计。Shutdown有限协议收尾窗口1600ms，不把其等同硬实时进程退出或停车上界。
 
@@ -46,7 +46,7 @@ command_id作用域为mission_id，Submit幂等键仍为mission_id；Cancel/Hand
 
 ## 字段、错误码与测试控制
 
-业务标识沿用S1：1–64字节ASCII `[A-Za-z0-9_.-]`；schema_version=1、created_at_unix_ms>0。UTC毫秒只作审计，时间变化不构成同ID业务冲突；期限使用本进程steady毫秒，不跨进程比较绝对值。expected_state_version为uint64，交接沿用原FSM版本检查。Query不制造IDLE；不存在返回NOT_FOUND。
+业务标识沿用S1：1–64字节ASCII `[A-Za-z0-9_.-]`；schema_version=1、created_at_unix_ms>0。UTC毫秒只作审计，时间变化不构成同ID业务冲突；期限使用本进程steady毫秒，不跨进程比较绝对值。交接使用 handover_id 和 handover_entry_version。Query 对不存在的登记返回 NOT_FOUND。
 
 | 场景 | code |
 |---|---|
@@ -57,7 +57,7 @@ command_id作用域为mission_id，Submit幂等键仍为mission_id；Cancel/Hand
 | 同command_id不同内容/不合法阶段版本 | COMMAND_CONFLICT / REJECTED |
 | 数据库异常/邮箱容量/关闭拒绝 | STORAGE_ERROR / OVERLOADED / CLOSED |
 
-Submit重试使用同mission_id；Cancel/Handover使用同mission_id+command_id及相同expected版本。服务客户端自身超时不能推断事务回滚，必须重试/查询。detail为诊断，不能用其文本解析替代稳定响应字段。
+Submit 重试使用同一 mission_id 和业务内容。Cancel 或 Handover 重试使用同一 mission_id、command_id 和请求内容。服务客户端自身超时不能推断事务回滚，必须重试/查询。detail为诊断，不能用其文本解析替代稳定响应字段。
 
 Adapter默认readiness/accept/execute/cancel ACK/terminal collect预算分别为1500/1500/10000/1000/3000ms，必须均为正；supervisor按case冻结更短测试值，见trace.json启动参数。owner默认容量16，配置允许1–256；Adapter命令32、关键事件64、早到关联2，邮箱满有明确拒绝/保守故障路径。关闭协议窗口固定1600ms。
 

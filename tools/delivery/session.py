@@ -16,8 +16,8 @@ class DeliverySession:
  def command(self,op,id='',budget=None,**values):
   if budget is None:raise ValueError('explicit owner budget required')
   self.seq+=1;q={'operation':op,'mission_id':id,'command_id':self.run.name+'_c'+str(self.seq),**values}
-  result=self.link.rpc('mission_command',q,budget.child(5))
-  if result['code'] in ['STORAGE_ERROR','CLOSED','OVERLOADED']:raise RuntimeError('Mission API '+str(result))
+  result=self.link.rpc('delivery_command',q,budget.child(5))
+  if result['code'] in ['STORAGE_ERROR','CLOSED','OVERLOADED']:raise RuntimeError('Delivery API '+str(result))
   self.log('DELIVERY_API',{'request':q,'response':result})
   if id:self.statuses[id]=result
   return result

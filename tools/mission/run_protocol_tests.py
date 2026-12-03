@@ -22,7 +22,7 @@ def check_args(args):
  return suite,prefix,bin_dir
 
 def run_matrix(args,suite,prefix,bin_dir):
- from cmr_interfaces.srv import DeliveryCommand,MissionCommand
+ from cmr_interfaces.srv import DeliveryCommand
  from rosidl_runtime_py.convert import message_to_ordereddict as dic
  from tools.mission import mission_harness
  DeliveryCase=mission_harness.DeliveryCase
@@ -159,11 +159,10 @@ def run_matrix(args,suite,prefix,bin_dir):
  def A11(c):
   p=subprocess.run([str(c.bin/'action_correlation_test')],capture_output=True,text=True,timeout=10)
   (c.root/'adapter-unit.log').write_text(p.stdout+p.stderr);assert p.returncode==0
-  c.submit();c.accepted()
-  api=c.node.create_client(MissionCommand,c.ns+'/command');c.wait_service(api)
-  assert c.call(api,MissionCommand.Request(operation='submit',mission_id='m')).code=='DELIVERY_API_REQUIRED'
-  q=c.call(api,MissionCommand.Request(operation='query',mission_id='m'))
-  assert q.state=='NAVIGATING' and q.goal_uuid==c.query().goal_uuid and c.send_count()==1
+  c.submit()
+  q=c.accepted()
+  assert q.state=='NAVIGATING' and c.send_count()==1
+  assert f'GOAL_REQUEST uuid={q.goal_uuid} ' in (c.root/'server.log').read_text()
   assert c.ns+'/synthetic_event' not in dict(c.node.get_service_names_and_types())
  def A12(c):
   c.submit();c.accepted();c.injected_exit(c.server);c.expect_state('PAUSED')

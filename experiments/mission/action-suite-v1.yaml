@@ -55,7 +55,7 @@
     },
     {
       "id": "A11",
-      "description": "Action correlation and read-only MissionCommand",
+      "description": "Action correlation and Delivery query Goal UUID matching the Fake Action Server",
       "layer": "adapter-unit+ROS"
     },
     {

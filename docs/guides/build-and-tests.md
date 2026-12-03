@@ -4,6 +4,24 @@
 
 依赖ROS 2 Jazzy、Nav2、Gazebo Harmonic、ros_gz、TurtleBot3资源、MCAP插件及既有Python依赖。动态原生程序还依赖已安装cmr_sim。本项目不是clone-and-run发行包：Profile含绝对路径和冻结资源，evidence默认不入Git；不能手改历史哈希完成迁移。
 
+## 更新 VS Code Remote SSH 的 C++ 索引
+
+在 Ubuntu 上从仓库根目录执行：
+
+~~~bash
+./scripts/update_compile_commands.sh
+~~~
+
+脚本使用 ROS 2 Jazzy 和仓库 `src/` 下 colcon 发现的包，复用 `build/editor/` 进行增量构建。构建启用 Mission、Execution 的 ROS 目标，以及 Tracking 的 ament 导出。CMake 导出每个包的真实编译命令，colcon 汇总到 `build/editor/compile_commands.json`。生成的 ROS 消息头位于同一编辑器安装树 `build/editor/install/`。新增 C++ 包、修改目标依赖或消息定义后，重新执行同一条命令。
+
+VS Code Remote SSH 需要打开 Ubuntu 的仓库根目录。若已打开的文件仍显示旧诊断，在命令面板运行 `clangd: Restart language server`。也可以用下列命令检查单个翻译单元：
+
+~~~bash
+clangd --check=src/cmr_tracking_ros/src/sensor_health_node.cpp
+~~~
+
+检查日志应显示该源文件使用自己的编译命令。clangd 18 的 `--check` 也会尝试可选重构，`tweak: … FAIL` 属于该操作的探测结果。编辑器的语法诊断可从 VS Code 的 Problems 面板查看。
+
 ## 核心独立构建
 
 以下沿用既有CMake方式，每次新建目录；本次文档重构未构建或运行CTest：

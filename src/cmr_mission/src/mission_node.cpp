@@ -5,17 +5,14 @@
 #include <cmr_interfaces/srv/delivery_command.hpp>
 #include "cmr_mission/mission_runtime.hpp"
 #include "cmr_mission/action_correlation.hpp"
-#include <cmr_interfaces/srv/mission_command.hpp>
 #include <csignal>
 #include <chrono>
 #include <atomic>
 #include <iostream>
 #include <thread>
-#include <map>
 
 namespace cmr::mission {
 using DeliveryApi = cmr_interfaces::srv::DeliveryCommand;
-using Api = cmr_interfaces::srv::MissionCommand;
 using Clock = std::chrono::steady_clock;
 static std::atomic<bool> interrupted{false};
 
@@ -56,15 +53,8 @@ class MissionNode : public rclcpp::Node {
   Clock::time_point health_at{};
   std::atomic<bool> health_fault{false};
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr frozen_parameters;
-  rclcpp::Service<Api>::SharedPtr api;
   rclcpp::TimerBase::SharedPtr timer;
 
-  struct PendingApi {
-    std::shared_ptr<rmw_request_id_t> header;
-    std::future<Api::Response> future;
-  };
-
-  std::vector<PendingApi> requests;
   std::vector<std::future<Decision>> pending_event_results;
   ResourceCount owner_events;
   std::atomic<bool> closing{false};
@@ -99,16 +89,6 @@ public:
     e.uuid = r.uuid;
     e.now_ms = now_ms();
     return e;
-  }
-
-  static void fill(Api::Response &response, const Record &r) {
-    response.state = state_name(r.state);
-    response.state_version = r.version;
-    response.pending = r.pending;
-    response.operation_id = r.operation;
-    response.attempt_id = r.attempt;
-    response.goal_uuid = r.uuid;
-    response.detail = encode(r);
   }
 
   bool delivery_eligible(const Json &snapshot) const {
@@ -422,51 +402,6 @@ private:
     return d;
   }
 
-  void start_command_api() {
-    api = create_service<Api>("command", [this](std::shared_ptr<rmw_request_id_t> h,
-                                                Api::Request::SharedPtr q) {
-      std::cout << "BUSINESS_RX seq=" << ++seq << " operation=" << q->operation
-                << " command=" << q->command_id << " mission=" << q->mission_id << std::endl;
-      if (closing || requests.size() >= 64) {
-        Api::Response r;
-        r.code = closing ? "CLOSED" : "OVERLOADED";
-        api->send_response(*h, r);
-        return;
-      }
-      try {
-        requests.push_back(
-            {h, runtime->call([this, q](Store &s) {
-               Api::Response response;
-               try {
-                 if (closing) {
-                   response.code = "CLOSED";
-                   return response;
-                 }
-                 if (q->operation != "query") {
-                   response.code = "DELIVERY_API_REQUIRED";
-                   return response;
-                 }
-                 if (auto record = s.get_record_from_id(q->mission_id)) {
-                   response.code = "FOUND";
-                   fill(response, *record);
-                 } else {
-                   response.code = "NOT_FOUND";
-                 }
-               } catch (const std::exception &e) {
-                 response.code = "STORAGE_ERROR";
-                 response.detail = e.what();
-               }
-               return response;
-             })});
-      } catch (const std::exception &e) {
-        Api::Response response;
-        response.code = "OVERLOADED";
-        response.detail = e.what();
-        api->send_response(*h, response);
-      }
-    });
-  }
-
 public:
   void initialize() {
     // Declare and validate the frozen configuration before constructing runtime owners.
@@ -544,7 +479,6 @@ public:
     runtime = std::make_unique<Runtime>(db, epoch, mailbox, execution.get(), Store::Hook{},
                                         store_options);
     start_delivery_api();
-    start_command_api();
     timer = create_wall_timer(std::chrono::milliseconds(5), [this] { poll(); });
     frozen_parameters =
         add_on_set_parameters_callback([](const std::vector<rclcpp::Parameter> &values) {
@@ -617,15 +551,6 @@ public:
     }
 
     // Only completed owner tasks produce service responses.
-    for (auto it = requests.begin(); it != requests.end();) {
-      if (it->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        auto r = it->future.get();
-        api->send_response(*it->header, r);
-        it = requests.erase(it);
-      } else {
-        ++it;
-      }
-    }
     for (auto it = delivery_requests.begin(); it != delivery_requests.end();) {
       if (it->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto r = it->future.get();
@@ -715,7 +640,8 @@ public:
     adapter->finalize_shutdown();
     runtime->close();
     poll();
-    std::cout << "MISSION_CLOSED requests=" << requests.size() << " events=" << pending_event_results.size()
+    std::cout << "MISSION_CLOSED requests=" << delivery_requests.size()
+              << " events=" << pending_event_results.size()
               << std::endl;
   }
 };

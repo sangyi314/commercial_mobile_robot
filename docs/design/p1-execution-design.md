@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
- API[MissionCommand] --> Owner[Runtime owner 单写者]
+ API[DeliveryCommand] --> Owner[Runtime owner 单写者]
  Owner --> DB[MissionStore SQLite 事务]
  DB --> Intent[持久 effect]
  Intent --> Port[ExecutionPort 有界命令队列]

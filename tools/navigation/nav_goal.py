@@ -197,15 +197,15 @@ def main():
   nonlocal initial_sent,navigation_ready,goal_future,goal_uuid,action_request,probe_origin,probe_pause_deadline,fault_deactivated
   from tools.delivery.worker_policy import require_worker_operation
   require_worker_operation(mission_observer,op)
-  if op=='mission_command':
-   if not mission_observer:raise RuntimeError('Mission API requires explicit observer mode')
+  if op=='delivery_command':
+   if not mission_observer:raise RuntimeError('Delivery API requires explicit observer mode')
    from cmr_interfaces.srv import DeliveryCommand
    q=DeliveryCommand.Request()
    for k,v in data.items():
     if k not in q.get_fields_and_field_types():raise ValueError('unknown DeliveryCommand field '+k)
     setattr(q,k,v)
-   name=execution['namespace']+'/delivery';client=client_for(DeliveryCommand,name);wait(client.service_is_ready,deadline,'Mission service unavailable');future=client.call_async(q)
-   try:wait(future.done,deadline,'Mission response deadline')
+   name=execution['namespace']+'/delivery';client=client_for(DeliveryCommand,name);wait(client.service_is_ready,deadline,'Delivery service unavailable');future=client.call_async(q)
+   try:wait(future.done,deadline,'Delivery response deadline')
    except BaseException:client.remove_pending_request(future);raise
    response=future.result();value=message_to_ordereddict(response);obs('mission_api',{'request':data,'response':value});return value
   if op=='mission_motion_ready':

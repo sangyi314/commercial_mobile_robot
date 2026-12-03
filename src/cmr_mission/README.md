@@ -4,7 +4,7 @@ C++17 persistent Mission core and ROS 2 Jazzy Delivery + Gate integration.
 
 - CMR_MISSION_BUILD_ROS=OFF builds the FSM, SQLite Store, owner Runtime and offline tests.
 - CMR_MISSION_BUILD_ROS=ON builds the ament package and Mission Node. BUILD_TESTING also builds the isolated fake Nav2 server.
-- Submit, cancel, handover and queue operations use the namespaced DeliveryCommand service. MissionCommand remains available for queries. The owner commits business decisions before dispatching effects.
+- Submit, query, cancel, handover and queue operations use the namespaced DeliveryCommand service (`<namespace>/delivery`). The owner commits business decisions before dispatching effects.
 - The node always creates DeliveryMonitor, NavigationAdapter and ExecutionPort. Stop and arrival evidence goes through the observer and monitor. The isolated test setup supplies synthetic ROS inputs to those components.
 
 | Parameter | Purpose |

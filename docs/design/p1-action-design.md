@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
- API[延后响应业务Service] --> Q[有界owner邮箱]
+ API[DeliveryCommand 延后响应] --> Q[有界owner邮箱]
  Q --> Store[原MissionStore事务]
  Store --> FSM[原纯FSM]
  FSM --> Effects[持久effects]
@@ -25,7 +25,7 @@ flowchart LR
 
 **问题与位置：** 解决重复订单、网络重试和取消请求不应导致重复运输的问题。处于ROS业务入口与原Mission owner之间。
 
-**类与调用：** MissionCommand服务；MissionNode::start_node的延后响应回调、Runtime::call、Store::submit/apply、MissionNode::poll。
+**类与调用：** DeliveryCommand 服务。MissionNode::start_delivery_api 注册延后响应回调，经 Runtime::call 在 owner 执行 Store 事务，由 MissionNode::poll 发送响应。
 
 **消息、线程与数据流：** 服务回调只入有界owner队列；owner提交SQLite后future就绪；wall timer检查ready后send_response。没有在executor回调内等待未完成future。
 
@@ -36,7 +36,7 @@ flowchart LR
 **证据范围：** A01/A02/A16/A17。证明持久接纳、重复/冲突/BUSY、真实存储错误和过载响应；不证明任务已停车。
 
 - **ACCEPTED什么时候返回？** Store接纳事务提交成功后，绝不是Runtime入队成功时。
-- **Submit用哪个幂等键？** mission_id；Cancel/Handover的command_id作用域为该Mission，和操作及expected_version绑定。
+- **Submit用哪个幂等键？** mission_id。Cancel 和 Handover 的 command_id 作用域为该 Mission，绑定操作和请求内容。
 - **为什么延后响应？** 让executor保持处理Action回调，避免等待owner和executor互相依赖。
 - **服务调用超时应重发新订单吗？** 使用同mission_id重试/查询；原事务可能已经提交。
 - **邮箱满会发生什么？** 明确OVERLOADED，不伪造ACCEPTED；已接纳的owner工作保留。

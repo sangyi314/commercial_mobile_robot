@@ -75,7 +75,7 @@ python3 -B tools/mission/run_protocol_tests.py --suite experiments/mission/actio
 python3 -B tools/mission/run_protocol_tests.py --suite experiments/mission/action-suite-v1.yaml --install-prefix "$CMR_P102_RUN/ros-install" --output-dir "$CMR_P102_RUN/late-accept-01" --cases A06,A08
 ```
 
-A03 检查缺少 Action Server 时配送准入拒绝，适配器发送前 readiness 超时由 CTest 独立覆盖。A11 运行 ActionCorrelation 错身份和乱序用例，并验证 ROS 状态查询。A14 通过私有源时钟测试暂停和回退。A16/A18 用真实 SQLite 写锁建立 owner 阻塞，分别检查过载和等待中的提交遇到关闭。A19 验证错误图配置和输出目录拒绝。A20 检查域、Action、执行命名空间和时钟配置拒绝，以及 ROS 对未声明覆盖项的处理。
+A03 检查缺少 Action Server 时配送准入拒绝，适配器发送前 readiness 超时由 CTest 独立覆盖。A11 运行 ActionCorrelation 错身份和乱序用例，并通过 Delivery 查询核对导航状态、唯一 Goal 请求及其服务端 UUID。A14 通过私有源时钟测试暂停和回退。A16/A18 用真实 SQLite 写锁建立 owner 阻塞，分别检查过载和等待中的提交遇到关闭。A19 验证错误图配置和输出目录拒绝。A20 检查域、Action、执行命名空间和时钟配置拒绝，以及 ROS 对未声明覆盖项的处理。
 
 A19 还要求重复 Action Server 触发隔离故障、整轮零 Goal 发送、收到明确的 Gate 撤权应答，以及 Mission 拒绝后续订单。协议审计按服务端日志核对每个 UUID 的取消请求至多一次。
 
@@ -92,7 +92,7 @@ python3 -B tools/mission/audit_protocol.py "$CMR_P102_RUN/protocol-01" "$CMR_P10
 
 ## 7. 当前业务服务与停止证据
 
-业务写请求使用 DeliveryCommand。MissionCommand 提供状态查询，写请求返回 DELIVERY_API_REQUIRED。交接携带 handover_id 和 handover_entry_version，重复请求按 command_id 和业务内容判定。
+业务请求和状态查询统一使用命名空间下的 DeliveryCommand 服务（`<namespace>/delivery`）。交接携带 handover_id 和 handover_entry_version，重复请求按 command_id 和业务内容判定。
 
 Fake Server 的结果和取消回调进入原 NavigationAdapter。Gate 和 Observer 分别提供授权及停止证据，DeliveryMonitor 从合成传感器和 TF 检查到达。正常两段流程的实际服务参数见当轮 A01 trace.json。
 

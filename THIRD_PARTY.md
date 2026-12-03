@@ -31,7 +31,7 @@ Nav2：官方 Jazzy 包与配置；保留原始文件、版本、hash 和原许�
 
 ROS2官方测试参考：ros2/rclcpp 7c76a00345f304c7dd145975b872f7ec66a92c9d，rclcpp_action/test/test_client.cpp，blob4371f48a0e46537a4d8bd215d8c6833b620993de，Apache-2.0。实际接口以本机client.hpp/create_client.hpp/any_service_callback.hpp为准，已保存头文件指纹。固定上游源码不作为本机二进制逐字证明。
 
-独立实现：MissionCommand延后响应、ActionCorrelation、CMR Port队列/单调期限、Fake控制屏障、Python监督器与独立审计器；未增加Waypoint Follower/YASMIN运行依赖。详见docs/design/p1-action-design.md。
+独立实现：业务服务延后响应、ActionCorrelation、CMR Port队列/单调期限、Fake控制屏障、Python监督器与独立审计器；未增加Waypoint Follower/YASMIN运行依赖。详见docs/design/p1-action-design.md。
 
 P1-02测试监督器还直接调用系统rclpy与rosidl_runtime_py消息转换公共API，并使用rosgraph_msgs/Clock合成时钟；本机rclpy/client.py保留上游Apache-2.0声明，remove_pending_request仅作为公开接口调用，不复制实现。静态预检路径不导入这些ROS运行库。
 

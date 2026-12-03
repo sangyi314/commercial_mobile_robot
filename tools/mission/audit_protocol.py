@@ -41,6 +41,7 @@ def audit(root):
      receipt=json.loads(line.removeprefix('DELIVERY_RX '))
      seq,op,command,mission_id=(receipt[k] for k in ('receive_seq','operation','command_id','mission_id'))
     else:
+     # Historical A17 evidence predates the structured delivery receipt.
      match=re.fullmatch(r'BUSINESS_RX seq=(\d+) operation=(\w+) command=(\w*) mission=(\w+)',line)
      if not match:continue
      seq,op,command,mission_id=match.groups()
