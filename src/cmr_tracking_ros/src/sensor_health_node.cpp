@@ -36,20 +36,14 @@ using Tf = tf2_msgs::msg::TFMessage;
 using Gid = std::array<std::uint8_t, RMW_GID_STORAGE_SIZE>;
 using SteadyClock = std::chrono::steady_clock;
 
-enum Source {clock, wheel, imu, filter};
-constexpr std::array<const char *, 4> topics{"/clock", "/odom", "/imu", "filter_output_internal"};
+using Measurement = std::variant<Odom::ConstSharedPtr, Imu::ConstSharedPtr>;
 
-struct Receipt
+struct Sample
 {
+  Measurement msg;
   Nanoseconds stamp;
   Nanoseconds ros;
   SteadyClock::time_point steady;
-};
-
-struct WaitingForClock
-{
-  std::variant<Odom::ConstSharedPtr, Imu::ConstSharedPtr> msg;
-  Receipt time;
 };
 
 bool from(const std::optional<Gid> & gid, const rclcpp::MessageInfo & info)
@@ -99,8 +93,8 @@ public:
 
     const auto trace = declare_parameter<std::string>("trace_path", "");
     if (!trace.empty()) {
-      if (std::filesystem::exists(trace)) {
-        throw std::runtime_error("P2 input trace already exists");
+      if (!std::filesystem::path(trace).is_absolute() || std::filesystem::exists(trace)) {
+        throw std::runtime_error("Expected an unused absolute P2 trace path");
       }
       trace_.open(trace);
       if (!trace_) {
@@ -109,25 +103,18 @@ public:
       trace_ << "topic,stamp_ns,receive_ros_ns,receive_steady_ns,reason\n";
     }
 
-    for (std::size_t i = 0; i < topics.size(); ++i) {
-      resolved_[i] = get_node_topics_interface()->resolve_topic_name(topics[i]);
-    }
     const auto qos = rclcpp::SensorDataQoS();
     wheel_pub_ = create_publisher<Odom>("wheel_odom", qos);
     imu_pub_ = create_publisher<Imu>("imu_validated", qos);
     filtered_pub_ = create_publisher<Odom>("odometry/filtered", rclcpp::QoS(5));
     clock_pub_ = create_publisher<Clock>("filter_clock", qos);
-    clock_sub_ = create_subscription<Clock>(topics[clock], qos,
+    clock_sub_ = create_subscription<Clock>("/clock", qos,
       [this](const Clock & msg, const rclcpp::MessageInfo & info) {receive_clock(msg, info);});
-    wheel_sub_ = create_subscription<Odom>(topics[wheel], qos,
-      [this](Odom::ConstSharedPtr msg, const rclcpp::MessageInfo & info) {
-        receive_wheel(std::move(msg), info);
-      });
-    imu_sub_ = create_subscription<Imu>(topics[imu], qos,
-      [this](Imu::ConstSharedPtr msg, const rclcpp::MessageInfo & info) {
-        receive_imu(std::move(msg), info);
-      });
-    filter_sub_ = create_subscription<Odom>(topics[filter], qos,
+    wheel_sub_ = create_subscription<Odom>("/odom", qos,
+      [this](Odom::ConstSharedPtr msg) {receive(msg, checked_stamp(msg->header.stamp));});
+    imu_sub_ = create_subscription<Imu>("/imu", qos,
+      [this](Imu::ConstSharedPtr msg) {receive(msg, checked_stamp(msg->header.stamp));});
+    filter_sub_ = create_subscription<Odom>("filter_output_internal", qos,
       [this](const Odom & msg, const rclcpp::MessageInfo & info) {publish_filtered(msg, info);});
 
     if (declare_parameter("broadcast_tf", false)) {
@@ -145,18 +132,17 @@ public:
         rclcpp::QoS(10).transient_local(), check_owner);
     }
     graph_timer_ = create_wall_timer(100ms, [this] {refresh_sources();});
-    wait_timer_ = create_wall_timer(5ms, [this] {release_waiting(SteadyClock::now());});
   }
 
 private:
   bool clock_running(SteadyClock::time_point now) const
   {
-    return last_clock_ > 0 && sources_[clock] && now - clock_advanced_ < 300ms;
+    return last_clock_ > 0 && clock_ready_ && now - clock_advanced_ < 300ms;
   }
 
   void receive_clock(const Clock & msg, const rclcpp::MessageInfo & info)
   {
-    if (!from(sources_[clock], info)) {
+    if (!clock_ready_ || !from(clock_owner_, info)) {
       return;
     }
     const auto stamp = checked_stamp(msg.clock);
@@ -174,81 +160,25 @@ private:
     }
   }
 
-  void receive_wheel(Odom::ConstSharedPtr msg, const rclcpp::MessageInfo & info)
+  void receive(Measurement msg, Nanoseconds stamp)
   {
     const auto now = SteadyClock::now();
-    if (!from(sources_[wheel], info) || !clock_running(now)) {
+    if (!waiting_.empty()) {
+      release_waiting(now);
+    }
+    if (!clock_running(now)) {
       return;
     }
-    const Receipt receipt{checked_stamp(msg->header.stamp), last_clock_, now};
-    if (receipt.stamp > last_clock_ &&
-      receipt.stamp - last_clock_ <= tracking::future_tolerance_ns)
-    {
-      wait_for_clock({std::move(msg), receipt});
-    } else {
-      send_wheel(*msg, receipt);
-    }
-  }
-
-  void receive_imu(Imu::ConstSharedPtr msg, const rclcpp::MessageInfo & info)
-  {
-    const auto now = SteadyClock::now();
-    if (!from(sources_[imu], info) || !clock_running(now)) {
+    Sample sample{std::move(msg), stamp, last_clock_, now};
+    if (stamp <= last_clock_ || stamp - last_clock_ > tracking::future_tolerance_ns) {
+      send(sample);
       return;
     }
-    const Receipt receipt{checked_stamp(msg->header.stamp), last_clock_, now};
-    if (receipt.stamp > last_clock_ &&
-      receipt.stamp - last_clock_ <= tracking::future_tolerance_ns)
-    {
-      wait_for_clock({std::move(msg), receipt});
-    } else {
-      send_imu(*msg, receipt);
-    }
-  }
 
-  void send_wheel(const Odom & msg, const Receipt & time)
-  {
-    const auto status = tracking::classify_measurement_stamp(
-      time.stamp, last_clock_, last_wheel_, tracking::odom_max_age_ns);
-    if (status == StampStatus::accepted) {
-      if (const auto converted = wheel_odom(msg, model_)) {
-        last_wheel_ = time.stamp;
-        wheel_rebound_ = false;
-        wheel_pub_->publish(*converted);
-        record(wheel, time, "NONE");
-        return;
-      }
-      record(wheel, time, "INVALID_WHEEL");
-    } else {
-      record(wheel, time, reason(status));
-    }
-  }
-
-  void send_imu(const Imu & msg, const Receipt & time)
-  {
-    const auto status = tracking::classify_measurement_stamp(
-      time.stamp, last_clock_, last_imu_, tracking::imu_max_age_ns);
-    if (status == StampStatus::accepted) {
-      if (const auto converted = angular_imu(msg, model_, imu_rotation_)) {
-        last_imu_ = time.stamp;
-        imu_rebound_ = false;
-        imu_pub_->publish(*converted);
-        record(imu, time, "NONE");
-        return;
-      }
-      record(imu, time, "INVALID_IMU");
-    } else {
-      record(imu, time, reason(status));
-    }
-  }
-
-  void wait_for_clock(WaitingForClock sample)
-  {
-    const auto same_sensor = [&](const auto & item) {return item.msg.index() == sample.msg.index();};
+    const auto same_sensor = [&](const Sample & item) {return item.msg.index() == sample.msg.index();};
     if (std::count_if(waiting_.begin(), waiting_.end(), same_sensor) == 5) {
       const auto oldest = std::find_if(waiting_.begin(), waiting_.end(), same_sensor);
-      record(std::holds_alternative<Odom::ConstSharedPtr>(oldest->msg) ? wheel : imu,
-        oldest->time, "CAPACITY");
+      record(*oldest, "CAPACITY");
       waiting_.erase(oldest);
     }
     waiting_.push_back(std::move(sample));
@@ -257,27 +187,55 @@ private:
   void release_waiting(SteadyClock::time_point now)
   {
     for (auto item = waiting_.begin(); item != waiting_.end();) {
-      const auto * odom = std::get_if<Odom::ConstSharedPtr>(&item->msg);
-      if (now - item->time.steady >= std::chrono::nanoseconds(tracking::future_tolerance_ns)) {
-        record(odom ? wheel : imu, item->time, "FUTURE_STAMP");
-      } else if (item->time.stamp > last_clock_ || !clock_running(now)) {
+      // Check the original steady deadline before accepting a late clock update.
+      if (now - item->steady >= std::chrono::nanoseconds(tracking::future_tolerance_ns)) {
+        record(*item, "FUTURE_STAMP");
+      } else if (item->stamp > last_clock_ || !clock_running(now)) {
         ++item;
         continue;
-      } else if (odom) {
-        send_wheel(**odom, item->time);
       } else {
-        send_imu(*std::get<Imu::ConstSharedPtr>(item->msg), item->time);
+        send(*item);
       }
       item = waiting_.erase(item);
     }
   }
 
+  void send(const Sample & sample)
+  {
+    const auto * odom = std::get_if<Odom::ConstSharedPtr>(&sample.msg);
+    auto & last = odom ? last_wheel_ : last_imu_;
+    const auto status = tracking::classify_measurement_stamp(
+      sample.stamp, last_clock_, last, odom ? tracking::odom_max_age_ns : tracking::imu_max_age_ns);
+    if (status != StampStatus::accepted) {
+      record(sample, reason(status));
+      return;
+    }
+    if (odom) {
+      const auto converted = wheel_odom(**odom, model_);
+      if (!converted) {
+        record(sample, "INVALID_WHEEL");
+        return;
+      }
+      wheel_pub_->publish(*converted);
+    } else {
+      const auto & imu = std::get<Imu::ConstSharedPtr>(sample.msg);
+      const auto converted = angular_imu(*imu, model_, imu_rotation_);
+      if (!converted) {
+        record(sample, "INVALID_IMU");
+        return;
+      }
+      imu_pub_->publish(*converted);
+    }
+    last = sample.stamp;
+    record(sample, "NONE");
+  }
+
   void publish_filtered(const Odom & msg, const rclcpp::MessageInfo & info)
   {
     const auto stamp = checked_stamp(msg.header.stamp);
-    if (!from(sources_[filter], info) || !clock_running(SteadyClock::now()) ||
+    if (!filter_ready_ || !from(filter_owner_, info) || !clock_running(SteadyClock::now()) ||
       (broadcaster_ && !broadcaster_gid_) ||
-      wheel_rebound_ || imu_rebound_ || !last_wheel_ || !last_imu_ ||
+      !last_wheel_ || !last_imu_ ||
       last_clock_ - *last_wheel_ > tracking::odom_max_age_ns ||
       last_clock_ - *last_imu_ > tracking::imu_max_age_ns ||
       stamp <= last_filtered_ || stamp > last_clock_ ||
@@ -302,7 +260,7 @@ private:
     }
     last_filtered_ = stamp;
     filtered_pub_->publish(msg);
-    if (broadcaster_ && broadcaster_gid_) {
+    if (broadcaster_) {
       geometry_msgs::msg::TransformStamped tf;
       tf.header = msg.header;
       tf.child_frame_id = msg.child_frame_id;
@@ -314,39 +272,29 @@ private:
     }
   }
 
-  std::optional<Gid> sole_source(Source source)
+  bool check_source(const char * topic, const std::string & name,
+    const std::string & ns, std::optional<Gid> & owner)
   {
-    const auto endpoints = get_publishers_info_by_topic(resolved_[source]);
-    if (endpoints.size() == 1 &&
-      endpoints.front().node_name() == (source == filter ? "ekf_filter_node" : source_name_) &&
-      endpoints.front().node_namespace() == (source == filter ? get_namespace() : source_namespace_))
+    const auto endpoints = get_publishers_info_by_topic(topic);
+    if (endpoints.size() != 1 || endpoints.front().node_name() != name ||
+      endpoints.front().node_namespace() != ns)
     {
-      return endpoints.front().endpoint_gid();
+      return false;
     }
-    return std::nullopt;
+    const auto gid = endpoints.front().endpoint_gid();
+    if (owner && *owner != gid) {
+      throw std::runtime_error("Clock or EKF writer changed: restart the estimation run");
+    }
+    owner = gid;
+    return true;
   }
 
   void refresh_sources()
   {
-    for (const auto source : {clock, wheel, imu, filter}) {
-      const auto next = sole_source(source);
-      if ((source == clock || source == filter) && next) {
-        auto & owner = source == clock ? clock_owner_ : filter_owner_;
-        if (owner && owner != next) {
-          throw std::runtime_error("Clock or EKF writer changed: restart the estimation run");
-        }
-        owner = next;
-      }
-      if ((source == wheel || source == imu) && next != sources_[source]) {
-        // The local frame is continuous. Keep the accepted stamp, discard queued
-        // messages from the previous writer and wait for a new valid sample.
-        (source == wheel ? wheel_rebound_ : imu_rebound_) = true;
-        waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [&](const auto & item) {
-          return std::holds_alternative<Odom::ConstSharedPtr>(item.msg) == (source == wheel);
-        }), waiting_.end());
-      }
-      sources_[source] = next;
-    }
+    clock_ready_ = check_source(
+      clock_sub_->get_topic_name(), source_name_, source_namespace_, clock_owner_);
+    filter_ready_ = check_source(
+      filter_sub_->get_topic_name(), "ekf_filter_node", get_namespace(), filter_owner_);
     if (broadcaster_ && !broadcaster_gid_) {
       for (const auto & pub : get_publishers_info_by_topic("/tf")) {
         if (pub.node_name() == get_name() && pub.node_namespace() == get_namespace()) {
@@ -360,26 +308,25 @@ private:
     }
   }
 
-  void record(Source source, const Receipt & time, const char * result)
+  void record(const Sample & sample, const char * result)
   {
     if (trace_.is_open()) {
-      trace_ << topics[source] << ',' << time.stamp << ',' << time.ros << ','
+      const auto topic = std::holds_alternative<Odom::ConstSharedPtr>(sample.msg) ? "/odom" : "/imu";
+      trace_ << topic << ',' << sample.stamp << ',' << sample.ros << ','
              << std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  time.steady.time_since_epoch()).count() << ',' << result << '\n';
+                  sample.steady.time_since_epoch()).count() << ',' << result << '\n';
     }
   }
 
   const std::string source_name_, source_namespace_;
   const WheelImuModel model_;
   geometry_msgs::msg::Quaternion imu_rotation_;
-  std::array<std::string, 4> resolved_;
-  std::array<std::optional<Gid>, 4> sources_;
+  bool clock_ready_{false}, filter_ready_{false};
   std::optional<Gid> clock_owner_, filter_owner_, broadcaster_gid_;
   SteadyClock::time_point clock_advanced_{};
   Nanoseconds last_clock_{0}, last_filtered_{0};
   std::optional<Nanoseconds> last_wheel_, last_imu_;
-  bool wheel_rebound_{true}, imu_rebound_{true};
-  std::deque<WaitingForClock> waiting_;
+  std::deque<Sample> waiting_;
   std::ofstream trace_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> broadcaster_;
   rclcpp::Publisher<Odom>::SharedPtr wheel_pub_, filtered_pub_;
@@ -389,7 +336,7 @@ private:
   rclcpp::Subscription<Imu>::SharedPtr imu_sub_;
   rclcpp::Subscription<Clock>::SharedPtr clock_sub_;
   rclcpp::Subscription<Tf>::SharedPtr tf_monitor_, static_tf_monitor_;
-  rclcpp::TimerBase::SharedPtr graph_timer_, wait_timer_;
+  rclcpp::TimerBase::SharedPtr graph_timer_;
 };
 
 }  // namespace

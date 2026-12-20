@@ -61,7 +61,7 @@ class Fixture:
         self.process = subprocess.Popen(
             ["ros2", "launch", "--noninteractive", "cmr_tracking_ros", launch_file,
              f"run_id:={self.run}", "source_node:=p201_fixture", f"model_file:={model}",
-             f"trace_path:={self.trace}", *launch_args], stdout=self.log, stderr=subprocess.STDOUT,
+             *launch_args], stdout=self.log, stderr=subprocess.STDOUT,
             start_new_session=True)
 
     @staticmethod
@@ -145,12 +145,13 @@ class Fixture:
 
 
 @pytest.fixture
-def source(p2_manifest):
+def source(p2_manifest, request):
     assert 73 <= int(os.environ["ROS_DOMAIN_ID"]) <= 100
     assert os.environ["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "LOCALHOST"
     root = Path(p2_manifest["evidence"]) / ("r2-" + uuid4().hex[:12])
     root.mkdir(parents=True)
-    sensor = Fixture(root)
+    timed = request.node.get_closest_marker("p2_case").args == ("P201.FaultTime",)
+    sensor = Fixture(root, [f"trace_path:={root / 'inputs.csv'}"] if timed else [])
     try:
         yield sensor
     finally:
@@ -161,6 +162,7 @@ def source(p2_manifest):
 @pytest.mark.parametrize("missing", ["wheel", "imu", "clock"])
 def test_filter_withholds_output_after_sustained_loss(source, missing):
     source.ready()
+    assert not source.trace.exists()
     source.drive(0.45, omit=(missing,))
     stopped = len(source.filtered)
     active_input = source.wheel if missing == "imu" else source.imu
@@ -170,6 +172,31 @@ def test_filter_withholds_output_after_sustained_loss(source, missing):
     if missing != "clock":
         assert len(active_input) > active_count
     assert source.drive(2.0, predicate=lambda: len(source.filtered) > stopped)
+
+
+@pytest.mark.p2_case("P201.HealthRecovery")
+def test_sensor_inputs_can_use_separate_publishers(source):
+    source.ready()
+    other = source.rclpy.create_node("sensor_fixture", context=source.context)
+    try:
+        source.pubs["wheel"] = other.create_publisher(source.Odom, "/odom", 5)
+        source.pubs["imu"] = other.create_publisher(source.Imu, "/imu", 5)
+        # Keep the fixture publishers alive so neither topic has a sole writer.
+        source.spin(0.3)
+        before = source.now
+        assert source.drive(1.5, predicate=lambda: all(
+            source.ns(stream[-1].header.stamp) > before for stream in (source.wheel, source.imu)))
+    finally:
+        other.destroy_node()
+
+
+@pytest.mark.p2_case("P201.ResetRace")
+def test_clock_writer_change_stops_estimator(source):
+    source.ready()
+    assert source.node.destroy_publisher(source.pubs["clock"])
+    source.pubs["clock"] = source.node.create_publisher(source.Clock, "/clock", 5)
+    assert source.spin(5, lambda: source.process.poll() is not None)
+    assert "Clock or EKF writer changed" in (source.root / "launch.log").read_text()
 
 
 @pytest.mark.p2_case("P201.ResetRace")
@@ -213,6 +240,20 @@ def test_clock_can_arrive_after_both_measurements(source):
     source.send("wheel", stamp)
     assert source.drive(0.35, predicate=lambda: source.row("/imu", future, "FUTURE_STAMP")
                         and source.row("/odom", stamp, "DUPLICATE_STAMP"))
+
+
+@pytest.mark.p2_case("P201.FaultTime")
+def test_late_clock_cannot_revive_expired_samples(source):
+    source.ready()
+    stamp = source.now + 10_000_000
+    for key in ("wheel", "imu"):
+        source.send(key, stamp)
+    source.spin(0.06)
+    source.now = stamp
+    source.send("clock", stamp)
+    assert source.spin(0.2, lambda: all(source.row(topic, stamp, "FUTURE_STAMP")
+                                      for topic in ("/odom", "/imu")))
+    assert not any(source.ns(msg.header.stamp) == stamp for msg in source.imu + source.wheel)
 
 
 @pytest.mark.p2_case("P201.FaultTime")

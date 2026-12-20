@@ -30,7 +30,9 @@ def apply(profile, profile_path, spec_path, identity):
     spec = strict_json(Path(spec_path).read_text())
     fields = {"schema", "run_id", "p1_profile_sha256", "mode", "hold_sim_seconds", "maneuver",
               "model", "qualification"}
-    if set(spec) - {"perception", "scene"} != fields or spec["schema"] != P2_SCHEMA or spec["run_id"] != identity:
+    if "trace_inputs" in spec and type(spec["trace_inputs"]) is not bool:
+        raise ValueError("trace_inputs must be a boolean")
+    if set(spec) - {"perception", "scene", "trace_inputs"} != fields or spec["schema"] != P2_SCHEMA or spec["run_id"] != identity:
         raise ValueError("P2 run profile schema or identity mismatch")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,70}", identity):
         raise ValueError("P2 run identifier invalid for Gate")
@@ -275,11 +277,12 @@ def start_estimation(supervisor, run, profile, env, root):
         arguments = ["instantaneous_scan:=" + str(perception["instantaneous_scan"]).lower(),
                      "map_from_odom:=" + json.dumps(perception.get("map_from_odom", [])),
                      "prediction_report:=" + str(run / "runtime/p2-prediction-probe.jsonl")]
+    if profile["p2_v1"].get("trace_inputs"):
+        arguments.append("trace_path:=" + str(run / "runtime/p2-input-time.csv"))
     return supervisor.spawn("p2-estimation", [
         "ros2", "launch", "--noninteractive", "cmr_tracking_ros", launch,
         "run_id:=" + run.name, "mode:=" + profile["p2_v1"]["mode"],
         "model_file:=" + str(run / "artifacts/p2-model.json"),
-        "trace_path:=" + str(run / "runtime/p2-input-time.csv"),
         "runner_artifacts:=" + str(run / "artifacts"),
     ] + arguments, env, root)
 

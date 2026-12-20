@@ -124,16 +124,13 @@ def setup(context):
 
     urdf = (Path(value("runner_artifacts")) / "p2-mount.urdf" if attached else
             Path(get_package_share_directory("nav2_minimal_tb3_sim")) / "urdf/turtlebot3_waffle.urdf")
-    trace = value("trace_path")
-    if trace and (not Path(trace).is_absolute() or Path(trace).exists()):
-        raise ValueError("trace_path must be an unused absolute path")
     namespace = f"/cmr_perception/{run}"
     imu_mount = fixed_mount(urdf, "imu_joint", "imu_link")
     adapter = Node(package="cmr_tracking_ros", executable="sensor_health_node", namespace=namespace,
                    parameters=[{**{key: float(model[key]) for key in keys},
                                 "imu_mount_rpy": imu_mount[3:6] + imu_mount[9:12], "source_node": source,
                                 "wheel_vy_variance": wheel_vy_variance,
-                                "source_namespace": source_namespace, "trace_path": trace,
+                                "source_namespace": source_namespace, "trace_path": value("trace_path"),
                                 "broadcast_tf": mode == "replacement"}], output="screen")
     ekf_config = Path(get_package_share_directory("cmr_tracking_ros")) / "config/ekf.yaml"
     if lateral is not None:

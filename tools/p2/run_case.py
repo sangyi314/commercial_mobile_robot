@@ -92,6 +92,8 @@ def simulation(case, manifest, out):
                 "mode": mode, "hold_sim_seconds": hold,
                 "maneuver": maneuver, "model": manifest["model"],
                 "qualification": manifest.get("qualification")}
+        if metric == "P201.Resource":
+            spec["trace_inputs"] = True
         if case in {"P205.Pipeline", "P205.PipelineSmoke"}:
             scene = "crossing" if case.endswith("Smoke") else ("static", "crossing", "occlusion")[(index - 1) // 3]
             spec["scene"] = {"kind": scene, "seed": 205000 + index}

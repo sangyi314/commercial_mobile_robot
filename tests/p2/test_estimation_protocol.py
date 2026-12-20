@@ -159,3 +159,18 @@ def test_p2_synthetic_handover_waits_for_fresh_query(monkeypatch):
     session.handover("case_m1", stale, Budget())
     assert [event for event, _ in events] == [
         "P2_HANDOVER_WAIT_FOR_FRESH_PROOF", "fresh", "sent"]
+
+
+def test_runner_input_trace_is_opt_in(tmp_path):
+    from unittest.mock import Mock
+    from tools.p2.runner_profile import start_estimation
+
+    supervisor = Mock()
+    spec = {"mode": "shadow", "perception": {"instantaneous_scan": True}}
+    for enabled in (False, True):
+        if enabled:
+            spec["trace_inputs"] = True
+        start_estimation(supervisor, tmp_path, {"p2_v1": spec}, {}, tmp_path)
+        args = supervisor.spawn.call_args.args[1]
+        traces = [arg for arg in args if arg.startswith("trace_path:=")]
+        assert traces == ([f"trace_path:={tmp_path}/runtime/p2-input-time.csv"] if enabled else [])

@@ -17,7 +17,7 @@ flowchart LR
 
 | 阶段 | 从这些函数开始 | 顺着输入到输出阅读 |
 |---|---|---|
-| P2-01 | `src/cmr_tracking_ros/src/sensor_health_node.cpp` 的 `receive_wheel`、`receive_imu`、`publish_filtered`；`input_adapter.cpp` 的 `wheel_odom`、`angular_imu` | 轮端取车体系纵向速度，可选源合格的零侧向观测。IMU 先减 z 方向偏置并旋转至车体系。两路保留真实时戳和方差，由同一份 `ekf.yaml` 告诉 robot_localization 要融合的分量。滤波结果经发布边界检查后成为 `odometry/filtered`。Shadow 中 Nav2 继续用原公开 TF。 |
+| P2-01 | `src/cmr_tracking_ros/src/sensor_health_node.cpp` 的 `receive`、`release_waiting`、`send`、`publish_filtered`；`input_adapter.cpp` 的 `wheel_odom`、`angular_imu` | 轮端取车体系纵向速度，可选源合格的零侧向观测。IMU 先减 z 方向偏置并旋转至车体系。两路保留真实时戳和方差，由同一份 `ekf.yaml` 告诉 robot_localization 要融合的分量。滤波结果经发布边界检查后成为 `odometry/filtered`。Shadow 中 Nav2 继续用原公开 TF。 |
 | P2-02 | `src/cmr_tracking_ros/src/detection_node.cpp` 的 `receive_pose`、`receive_scan`、`process_scan`、`publish_scan`；`src/cmr_tracking/src/{scan_geometry,clusterer,detection}.cpp` | 用首束时刻和递增间隔计算逐束时间，过滤不可用距离。由固定 URDF 和一条可信 odom 动态边构造 TF2 Buffer。每束用两端包围的实际位姿插值，转换成 odom。按邻束角距和点距划分簇，求质心/范围及量测、簇形状、外参和自车位姿传播的协方差。末束为检测批时戳。 |
 | P2-03 | `src/cmr_tracking/src/track_manager.cpp` 的 `step`、`snapshot`；`association.cpp` 的 `associate`；`cv_kalman_filter.cpp` 的 `predict`、`correct` | 先把轨迹副本传播到检测时刻，再用马氏距离和物理速度门做全局一对一分配。只用真实匹配更新位置与速度，协方差用 Joseph 形式更新。漏检时保留短时滑行，超期后撤下。`snapshot` 单独传播副本，原滤波更新参考点不动。 |
 | P2-04 | `src/cmr_tracking_ros/src/tracking_node.cpp` 的 `receive_detections`、`publish_tracks`；`src/cmr_tracking/src/prediction.cpp` 的 `predict_track` | 每个确认或短时滑行目标从同一状态参考时刻调用已有 `CvKalmanFilter::predict`。零时域是当前 XY，未来点用 F/P/Q 传播并取 XY 块。观测年龄始终来自真实匹配。检测提交后尝试发布，同一 ROS 时间水位的重试约 5 ms，空闲维持约 20 Hz 滑行快照。 |
