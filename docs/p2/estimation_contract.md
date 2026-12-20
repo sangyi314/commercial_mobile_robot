@@ -15,7 +15,7 @@ P2-02 负责读取 scan、验证采样时间、查询采样时刻的坐标变换
 | `/odom` | `nav_msgs/Odometry`，`odom`、`base_footprint`。轮速协方差读回有效值，未知值使用同传感器模型的标定。 |
 | `/imu` | `sensor_msgs/Imu`，`imu_link`。使用 Runner 的固定 URDF 外参，去除已标定零偏，旋转角速度和协方差。 |
 | `/clock` | 单一已选的当前仿真或离线来源。适配器将可信的前进时钟送往 EKF 的私有 `filter_clock`。 |
-| `/cmr_p2/<run_id>/odometry/filtered` | 单一估计发布者。ROS 原时戳严格递增，位姿和 twist 的帧分别是 `odom`、`base_footprint`。 |
+| `/cmr_perception/<run_id>/odometry/filtered` | 单一估计发布者。ROS 原时戳严格递增，位姿和 twist 的帧分别是 `odom`、`base_footprint`。 |
 
 轮速和 IMU 的最大消息年龄分别为 200 ms、100 ms。20 ms 以内的轻微未来帧只等待 clock，steady 期限为 20 ms，每路最多五帧。超过限制、重复或乱序的单帧直接丢弃。可信 clock 超过 300 ms steady 时间未前进时，或任一传感器持续陈旧时，有效输出暂缓。两路恢复新鲜、时间顺序和融合输出均合格后恢复发布。
 

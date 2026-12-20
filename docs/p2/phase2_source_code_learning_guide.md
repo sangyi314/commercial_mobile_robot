@@ -25,7 +25,7 @@ flowchart LR
 
 ### 在 Ubuntu 启动已具备证据的集成用例
 
-先在 [P2-05 开发与验证](p2-05_development_and_validation.md) 找到本次实际构建和对应的 manifest。以下用变量保留同一套源码和路径。Runner 负责 Gazebo、原 P1 授权和仿真退出。`--check` 可先验证参数和输入绑定。
+以下命令使用当前源码构建的 overlay、配套的 manifest 和新命名空间下录制的 MCAP。[P2-05 开发与验证](p2-05_development_and_validation.md) 中的历史快照与录包仍使用原始话题名。Runner 负责 Gazebo、原 P1 授权和仿真退出。`--check` 可先验证参数和输入绑定。
 
 ```bash
 root=/home/robot/commercial_mobile_robot
@@ -40,7 +40,7 @@ python3 -B tools/p2/run_case.py --stage P2-05 --case P205.PipelineSmoke \
 从 `repetition-001/check.log` 的 `run_id` 取 `$CMR_P2_RUN`。在另一个终端加载同一 ROS overlay，以及运行 `artifacts/profile.json` 记录的域和 DDS 配置。只看这一轮的话题与 TF。
 
 ```bash
-ns=/cmr_p2/$CMR_P2_RUN
+ns=/cmr_perception/$CMR_P2_RUN
 ros2 topic list
 ros2 topic echo "$ns/odometry/filtered" --once
 ros2 topic echo "$ns/detections" --once
@@ -57,14 +57,14 @@ ros2 run tf2_ros tf2_echo odom base_footprint
 
 ```bash
 export ROS_DOMAIN_ID=95 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-ns=/cmr_p2/$CMR_P2_RUN
+ns=/cmr_perception/$CMR_P2_RUN
 ros2 run cmr_tracking_ros prediction_probe.py --ros-args \
   -r __ns:="$ns" -r /clock:="$ns/filter_clock" -p use_sim_time:=true -p markers:=true
 ```
 
 ```bash
 export ROS_DOMAIN_ID=95 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-ns=/cmr_p2/$CMR_P2_RUN
+ns=/cmr_perception/$CMR_P2_RUN
 ros2 bag play "$CMR_P2_RUN_DIR/bag" --topics "$ns/filter_clock" \
   "$ns/detections" "$ns/tracks" "$ns/predictions"
 ```

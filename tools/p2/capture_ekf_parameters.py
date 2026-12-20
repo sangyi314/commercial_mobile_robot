@@ -103,7 +103,7 @@ def main():
         parser.error("output exists")
     model = json.loads((run / "artifacts/p2-model.json").read_text())
     lateral = model.get("wheel_lateral_constraint")
-    result = capture("/cmr_p2/" + run.name, profile["mode"], lateral)
+    result = capture("/cmr_perception/" + run.name, profile["mode"], lateral)
     with args.output.open("x") as f:
         json.dump(result, f, indent=2, allow_nan=False)
     return 0 if result["status"] == "PASS" else 1

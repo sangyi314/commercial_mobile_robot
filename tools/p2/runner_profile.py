@@ -94,7 +94,7 @@ def apply(profile, profile_path, spec_path, identity):
         raise ValueError("330-second hold requires frozen dataset groups")
     if hold == 1800 and (mode != "shadow" or spec["maneuver"] != "stationary" or not perception):
         raise ValueError("extended hold requires the stationary shadow pipeline")
-    namespace = f"/cmr_p2/{identity}"
+    namespace = f"/cmr_perception/{identity}"
     profile["recording"]["topics"] += ["/imu", "/joint_states"]
     if mode != "calibration":
         profile["recording"]["topics"] += [

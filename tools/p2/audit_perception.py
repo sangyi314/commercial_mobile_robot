@@ -40,7 +40,7 @@ def digest(path):
 
 
 def audit(bag, run):
-    prefix = f"/cmr_p2/{run}"
+    prefix = f"/cmr_perception/{run}"
     scan_topic = "/scan"
     detections, tracks = prefix + "/detections", prefix + "/tracks"
     types = {scan_topic: LaserScan, detections: DetectionArray, tracks: TrackArray}
@@ -132,7 +132,7 @@ def pairing_diagnostics(pending, markers, paired_stamps):
 
 def audit_forecasts(run):
     bag = run / "bag"
-    prefix = f"/cmr_p2/{run.name}"
+    prefix = f"/cmr_perception/{run.name}"
     event_topic = "/cmr_experiment/events"
     types = {prefix + "/tracks": TrackArray, prefix + "/predictions": PredictionArray, event_topic: String}
     reader = SequentialReader()

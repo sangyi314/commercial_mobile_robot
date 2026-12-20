@@ -31,7 +31,7 @@ class Fixture:
 
         self.rclpy, self.root = rclpy, root
         self.run = "test_" + uuid4().hex[:10]
-        self.space = "/cmr_p2/" + self.run
+        self.space = "/cmr_perception/" + self.run
         self.Clock, self.Odom, self.Imu, self.Transform, self.Tf = Clock, Odometry, Imu, TransformStamped, TFMessage
         self.context = Context()
         rclpy.init(args=[], context=self.context)
@@ -542,7 +542,7 @@ def test_read_only_probe_rejects_corruption_and_times_out(p2_manifest):
     root = Path(p2_manifest["evidence"]) / ("probe-" + uuid4().hex[:12])
     root.mkdir(parents=True)
     report = root / "probe.jsonl"
-    run = "/cmr_p2/test_" + uuid4().hex[:10]
+    run = "/cmr_perception/test_" + uuid4().hex[:10]
     prefix = Path(subprocess.check_output(["ros2", "pkg", "prefix", "cmr_tracking_ros"],
                                           text=True).strip())
     rclpy.init(args=[])

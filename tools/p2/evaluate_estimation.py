@@ -48,7 +48,7 @@ def reference(run):
 
 
 def signals(run):
-    prefix = f"/cmr_p2/{run.name}"
+    prefix = f"/cmr_perception/{run.name}"
     topics = ("/odom", "/imu", "/cmr_experiment/events", f"{prefix}/odometry/filtered",
               f"{prefix}/filter_output_internal")
     reader = open_reader(run / "bag")
@@ -166,7 +166,7 @@ def displacement(values):
 def compare(run, output, case):
     t, gt = reference(run)
     data = signals(run)
-    namespace = f"/cmr_p2/{run.name}"
+    namespace = f"/cmr_perception/{run.name}"
     filtered = f"{namespace}/odometry/filtered"
     runner = json.loads((run / "runtime/runner-exit.json").read_text())
     hold_file = run / "runtime/p2-hold.json"

@@ -127,7 +127,7 @@ def setup(context):
     trace = value("trace_path")
     if trace and (not Path(trace).is_absolute() or Path(trace).exists()):
         raise ValueError("trace_path must be an unused absolute path")
-    namespace = f"/cmr_p2/{run}"
+    namespace = f"/cmr_perception/{run}"
     imu_mount = fixed_mount(urdf, "imu_joint", "imu_link")
     adapter = Node(package="cmr_tracking_ros", executable="sensor_health_node", namespace=namespace,
                    parameters=[{**{key: float(model[key]) for key in keys},

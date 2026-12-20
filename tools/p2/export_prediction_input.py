@@ -14,7 +14,7 @@ from rosbag2_py import ConverterOptions, SequentialReader, StorageFilter, Storag
 def export(bag, run, output):
     reader = SequentialReader()
     reader.open(StorageOptions(uri=str(bag), storage_id="mcap"), ConverterOptions("", ""))
-    topic = f"/cmr_p2/{run}/detections"
+    topic = f"/cmr_perception/{run}/detections"
     if {t.name: t.type for t in reader.get_all_topics_and_types()}.get(topic) != \
             "cmr_interfaces/msg/DetectionArray":
         raise ValueError("bag lacks the original detector stream")
