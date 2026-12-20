@@ -1,0 +1,13 @@
+# Keep the workspace compilation database in build/ for both C++ clients.
+# Restrict discovery to live sources. evidence/ contains archived workspaces.
+build:
+  base-paths: [src]
+  executor: sequential
+  event-handlers: [compile_commands+]
+  cmake-args:
+    - -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+    - -DCMAKE_BUILD_TYPE=Release
+    - -DBUILD_TESTING=ON
+    - -DCMR_EXECUTION_BUILD_ROS=ON
+    - -DCMR_MISSION_BUILD_ROS=ON
+    - -DCMR_TRACKING_WITH_ROS=ON

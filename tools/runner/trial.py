@@ -184,7 +184,11 @@ def main():
    except (PermissionError,FileNotFoundError,ProcessLookupError):pass
   for key,name in [('world','world.sdf'),('robot','robot.sdf'),('goal','goal.json'),('initialpose','initialpose.json'),('constraints','constraints.json')]:
    if key!='robot' or not args.p2_profile:
-    atomic_write_new(run/'artifacts'/name,Path(p['files'][key]['path']).read_bytes())
+    original=Path(p['files'][key]['path']).read_bytes()
+    if key=='world' and args.p2_profile and p['p2_v1'].get('scene'):
+     from tools.p2.pipeline_scene import world_with_actors
+     original=world_with_actors(original)
+    atomic_write_new(run/'artifacts'/name,original)
   nav_config=Path(p['methods'][args.method]['config']).read_bytes()
   if args.p2_profile:p2.snapshot(run,p)
   atomic_write_new(run/'artifacts/recording_qos.yaml',Path(p['recording']['qos']).read_bytes())
@@ -257,8 +261,6 @@ def main():
   sim=Path('/opt/ros/jazzy/share/nav2_minimal_tb3_sim')
   objects['robot']=supervisor.spawn('robot',['/opt/ros/jazzy/lib/robot_state_publisher/robot_state_publisher','--ros-args','-p','use_sim_time:=true','-p','robot_description:='+(sim/'urdf/turtlebot3_waffle.urdf').read_text()],env,ROOT)
   objects['bridge']=supervisor.spawn('bridge',['/opt/ros/jazzy/lib/ros_gz_bridge/parameter_bridge','--ros-args',*(['-r','__node:=execution_bridge','-r','__ns:='+p['execution_v1']['namespace']] if execution else []),'-p','use_sim_time:=true','-p','expand_gz_topic_names:=true','-p','config_file:='+str(run/'artifacts/execution_bridge.yaml' if execution else sim/'configs/turtlebot3_waffle_bridge.yaml')],env,ROOT)
-  if args.p2_profile and p['p2_v1'].get('fault_test'):
-   objects['p2-fault-proxy']=p2.start_fault_proxy(supervisor,run,p,env,ROOT)
   if args.p2_profile and p['p2_v1']['mode']!='calibration':
    objects['p2-estimation']=p2.start_estimation(supervisor,run,p,env,ROOT)
   if args.p2_profile:
@@ -289,7 +291,13 @@ def main():
   if dynamic:dynamic.prepare(startup.child(15))
   if execution:execution.prepare(startup)
   if delivery:
-   if args.p2_profile:p2.observe_hold(p['p2_v1']['hold_sim_seconds'],run,link,gz,work)
+   if args.p2_profile:
+    spec=p['p2_v1']
+    if spec.get('scene'):
+     from tools.p2.pipeline_scene import fixtures
+     with fixtures(supervisor,run,link,env,ROOT,work) as fixture:
+      p2.observe_hold(spec['hold_sim_seconds'],run,link,gz,work,spec['scene'],fixture)
+    else:p2.observe_hold(spec['hold_sim_seconds'],run,link,gz,work)
    phase('WAIT_RESULT');execution.execute(work)
   elif p.get('mode')=='probe':
    dynamic.probe(work)

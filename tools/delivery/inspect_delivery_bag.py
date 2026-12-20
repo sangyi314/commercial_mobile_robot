@@ -203,10 +203,13 @@ def inspect(run):
    if e.get('run_id')!=run.name:errors.append('event session identity')
   if kind=='gate_state' and not d['allowed'] and any(abs(d['output'][a][b])>.001 for a in ['linear','angular'] for b in 'xyz'):errors.append('forbidden Gate published nonzero')
   if kind and (windows is None or within_windows(source,windows)):rows.append({'kind':kind,'data':d,'source_s':source,'line':seq})
-  if topic in ['/tf','/odom'] and source>0 and (windows is None or within_windows(source,windows)):
+  # TF can be recorded just before the clock sample that makes it current.
+  # Evaluate the existing transform again when the actual source clock advances.
+  if topic in ['/clock','/tf','/odom'] and source>0 and (windows is None or within_windows(source,windows)):
    try:
     tr=buffer.lookup_transform_core('map','base_footprint',Time());t=stamp(tr.header.stamp);pos=tr.transform.translation;q=tr.transform.rotation
-    if 0<=source-t<.2:poses.append({'data':{'stamp_s':t,'position':[pos.x,pos.y,pos.z],'quaternion_xyzw':[q.x,q.y,q.z,q.w]},'line':seq})
+    if 0<=source-t<.2 and (not poses or t!=poses[-1]['data']['stamp_s']):
+     poses.append({'data':{'stamp_s':t,'position':[pos.x,pos.y,pos.z],'quaternion_xyzw':[q.x,q.y,q.z,q.w]},'line':seq})
    except tf2_py.TransformException:pass
  for t in p['recording']['topics']:
   if not counts.get(t):errors.append('required topic empty '+t)

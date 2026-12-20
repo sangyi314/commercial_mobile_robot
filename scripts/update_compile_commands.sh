@@ -10,11 +10,21 @@ source /opt/ros/jazzy/setup.bash
 export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-1}"
 export MAKEFLAGS="${MAKEFLAGS:--j$CMAKE_BUILD_PARALLEL_LEVEL}"
 
-# colcon-cmake merges the package databases into build/editor/compile_commands.json.
-colcon --log-base build/editor/log build --base-paths src \
-    --build-base build/editor --install-base build/editor/install \
-    --executor sequential --event-handlers compile_commands+ \
-    --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-                 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-                 -DCMR_EXECUTION_BUILD_ROS=ON -DCMR_MISSION_BUILD_ROS=ON \
-                 -DCMR_TRACKING_WITH_ROS=ON
+# Share the workspace defaults and database with a regular colcon build.
+colcon build
+
+# Include newly created files even before they are added to Git.
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+database = Path("build/compile_commands.json")
+commands = json.loads(database.read_text())
+indexed = {(Path(row["directory"]) / row["file"]).resolve() for row in commands}
+sources = {p for p in Path("src").rglob("*") if p.suffix in {".cpp", ".cc", ".cxx"}}
+missing = sorted(str(p) for p in sources if p.resolve() not in indexed)
+if missing:
+    raise SystemExit("Missing compile commands (check CMake targets and colcon defaults):\n" +
+                     "\n".join(missing))
+print(f"{database}: all {len(sources)} C++ source files covered")
+PYTHON

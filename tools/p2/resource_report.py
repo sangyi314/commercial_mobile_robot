@@ -6,11 +6,11 @@ from pathlib import Path
 import numpy as np
 
 LIMITS = {
-    "source_sample_min_hz": {"/scan": 4.75, "/odom": 79.0, "/imu": 190.0},
-    "accepted_age_max_s": {"/scan": 0.30, "/odom": 0.20, "/imu": 0.10},
-    "adapter_pending_capacity": 5, "tf_edge_capacity": 128, "tf_cache_s": 10.0,
+    "source_sample_min_hz": {"/odom": 79.0, "/imu": 190.0},
+    "accepted_age_max_s": {"/odom": 0.20, "/imu": 0.10},
+    "adapter_pending_capacity_per_input": 5, "clock_wait_max_ms": 20,
     "p2_rss_growth_limit_bytes": 64 * 1024 * 1024,
-    "basis": "Source qualification at 5/83.333/200 Hz; 5% count margin frozen before Resource; contract age/queue limits",
+    "basis": "Source qualification at 83.333/200 Hz; 5% count margin frozen before Resource; contract age/queue limits",
 }
 
 

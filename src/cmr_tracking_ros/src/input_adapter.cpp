@@ -1,8 +1,6 @@
 #include "cmr_tracking_ros/input_adapter.hpp"
 
-#include <algorithm>
 #include <cmath>
-#include <limits>
 
 #include <cmr_tracking/covariance.hpp>
 
@@ -30,6 +28,8 @@ std::optional<nav_msgs::msg::Odometry> wheel_odom(
   if (raw.header.frame_id != "odom" || raw.child_frame_id != "base_footprint" ||
     !std::isfinite(raw.twist.twist.linear.x) || state == CovarianceStatus::invalid ||
     !positive_variance(model.wheel_vx_variance) ||
+    !std::isfinite(model.wheel_vy_variance) || model.wheel_vy_variance < 0.0 ||
+    (model.wheel_vy_variance > 0.0 && raw.twist.twist.linear.y != 0.0) ||
     (state == CovarianceStatus::available && !positive_variance(raw.twist.covariance[0])))
   {
     return std::nullopt;
@@ -43,6 +43,15 @@ std::optional<nav_msgs::msg::Odometry> wheel_odom(
     for (std::size_t axis = 1; axis < 6; ++axis) {
       result.twist.covariance[axis * 7] = 1e6;
     }
+  }
+  if (model.wheel_vy_variance > 0.0) {
+    // The independent slip calibration qualifies this zero body-velocity observation.
+    auto & matrix = result.twist.covariance;
+    for (std::size_t axis = 0; axis < 6; ++axis) {
+      matrix[6 + axis] = 0.0;
+      matrix[6 * axis + 1] = 0.0;
+    }
+    matrix[7] = model.wheel_vy_variance;
   }
   return result;
 }
@@ -95,43 +104,6 @@ std::optional<sensor_msgs::msg::Imu> angular_imu(
   result.orientation_covariance[0] = -1.0;
   result.linear_acceleration_covariance[0] = -1.0;
   return result;
-}
-
-bool valid_scan(const sensor_msgs::msg::LaserScan & scan)
-{
-  if (scan.header.frame_id != "base_scan" || scan.ranges.empty() || scan.ranges.size() > 4096 ||
-    !std::isfinite(scan.angle_min) || !std::isfinite(scan.angle_max) ||
-    !std::isfinite(scan.angle_increment) || scan.angle_increment <= 0 ||
-    scan.angle_max < scan.angle_min || !std::isfinite(scan.range_min) ||
-    !std::isfinite(scan.range_max) || scan.range_min < 0 || scan.range_min >= scan.range_max ||
-    !std::isfinite(scan.time_increment) || scan.time_increment < 0 ||
-    !std::isfinite(scan.scan_time) || scan.scan_time < 0)
-  {
-    return false;
-  }
-  return std::none_of(scan.ranges.begin(), scan.ranges.end(), [](float value) {
-    return std::isnan(value);
-  });
-}
-
-cmr_interfaces::msg::P2Context to_message(const tracking::P2Context & context)
-{
-  cmr_interfaces::msg::P2Context msg;
-  msg.schema_version = context.schema_version;
-  msg.context_id = context.context_id;
-  msg.authority_session = context.authority_session;
-  msg.mode = context.mode;
-  msg.run_id = context.run_id;
-  msg.gate_epoch = context.gate_epoch;
-  msg.clock_epoch = context.clock_epoch;
-  msg.odom_epoch = context.odom_epoch;
-  msg.localization_version = context.localization_version;
-  msg.map_version = context.map_version;
-  msg.config_hash = context.config_hash;
-  msg.sequence = context.sequence;
-  msg.health = static_cast<std::uint8_t>(context.health);
-  msg.reason = context.reason;
-  return msg;
 }
 
 }  // namespace cmr::tracking_ros

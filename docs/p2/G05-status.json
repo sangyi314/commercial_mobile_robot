@@ -1,0 +1,116 @@
+{
+  "schema": "cmr.p2.gate-status/1",
+  "gate": "G05",
+  "status": "NOT_RELEASED",
+  "software_gate": {
+    "status": "INCOMPLETE",
+    "first_unmet": {
+      "condition": "COMPLETE_THREE_BY_THREE_INTEGRATION",
+      "passed": 1,
+      "expected": 9,
+      "first_failure": "P1_INPUT_HEALTH_FAILED",
+      "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/release-native-r3/pipeline/case/result.json",
+      "raw_first": "../../evidence/missions/p104_20261103_g01d_d1048d2f8335/logs/mission.log"
+    },
+    "prerequisites": {
+      "G01": "NOT_RELEASED_ON_CURRENT_SNAPSHOT",
+      "G03": "NOT_RELEASED",
+      "G04": "NOT_RELEASED"
+    },
+    "tests": {
+      "installed_ros": {
+        "status": "PASS",
+        "count": 19,
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/release-checks-r3/isolated-ros.log"
+      },
+      "pipeline_334": {
+        "status": "FAIL",
+        "phase": "WAIT_RESULT",
+        "reason": "EVIDENCE_UNQUALIFIED",
+        "evidence": "/home/robot/commercial_mobile_robot/evidence/missions/p104_20261103_g01d_92f45c1bd01b/runtime/failures.json",
+        "perception_audit": "PASS",
+        "p99_scan_receipt_to_forecast_receipt_ms": 10.1195463
+      },
+      "stability": {
+        "status": "NOT_EXECUTED",
+        "expected_sim_seconds": [
+          1800,
+          1800,
+          1800
+        ],
+        "reason": "PAUSED_BY_USER_AFTER_SHORT_MATRIX_FAILURE"
+      },
+      "p1_compatibility": {
+        "status": "CURRENT_TARGETED_PASSED_FULL_SAME_SOURCE_PENDING",
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/p1/full/p1-regression-result.json",
+        "current": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/release-native-r3/p1-takeover"
+      },
+      "canonical_python": {
+        "status": "KNOWN_BASELINE_FAILURES",
+        "passed": 521,
+        "failed": 4,
+        "skipped": 7,
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/release-20261212-r3/python-canonical-equivalent/pytest.log"
+      },
+      "pipeline_100_pilot": {
+        "status": "PASS",
+        "duration_s": 60.078,
+        "scans": 301,
+        "detected_batches": 301,
+        "p99_ms": 6.928833,
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/release-native-r3/smoke/case/repetition-001/pipeline-audit.json"
+      },
+      "ekf_parameter_discovery": {
+        "status": "PASS",
+        "scope": "ROS delayed introduction A/B, matched private graph",
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/parameter-discovery-ros-private-ab/launch.log"
+      },
+      "combined_address_and_undefined_sanitizers": {
+        "status": "PARTIAL",
+        "passed": 33,
+        "registered": 34,
+        "first_failure": "P203.CovariancePSD CTest timeout at 300 seconds",
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/release-sanitizers-r2/launch.log"
+      },
+      "pipeline_100_matrix": {
+        "status": "FAIL",
+        "passed": 1,
+        "failed": 8,
+        "cause": "P1 gate state aged 129 to 175 ms, limit strictly below 100 ms",
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/r3-pipeline-first-failures.json"
+      },
+      "current_100hz_tf_takeover": {
+        "status": "PASS",
+        "scope": "P201 limited controlled take-over and rollback",
+        "current_model_qualified": true,
+        "ekf_tf_equal_samples": 1885,
+        "duplicate_tf_stamps": 0,
+        "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/release-native-r3/tf-audit.json"
+      },
+      "current_queued_execution": {
+        "status": "PAUSED_BY_USER",
+        "queue_exit": 10,
+        "acquisition_dispatcher_exit": 143,
+        "remaining_owned_gazebo_or_runner": 0
+      }
+    }
+  },
+  "real_sensor_offline_gate": {
+    "status": "PARTIAL",
+    "DROW_v2": {
+      "status": "PASS",
+      "scope": "laser spatial geometry and clustering",
+      "recordings": 5,
+      "frames": 48131,
+      "duration_s": 3790.9,
+      "evidence": "/home/robot/cmr-p2-validation-KnOMn2/resume-20261212/current-checks/drow/result.json"
+    },
+    "first_unmet": "SOURCE_MATCHED_IMU_WHEEL_ODOMETRY_AND_BEAM_TIMING"
+  },
+  "hardware_motion_gate": {
+    "status": "BLOCKED",
+    "first_unmet": "H0_NO_IDENTIFIED_ROBOT_HARDWARE",
+    "evidence": "hardware_inventory.md"
+  },
+  "snapshot_sha256": "8e2ed2364b6a7e9b9644f314b77e6a8fb593580e59058c8b1d830989a6cf56f4"
+}

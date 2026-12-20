@@ -74,3 +74,88 @@ def test_deterministic_audit(p2_manifest):
         rows = list(csv.DictReader(stream))
     assert any("FUTURE_STAMP" in row["issues"] for row in rows)
     assert all("TF_UNAVAILABLE" in row["issues"] for row in rows)
+
+
+
+@pytest.mark.p2_case("P201.ArrivalBagOrder")
+def test_frozen_arrival_survives_tf_before_clock(p2_manifest):
+    from tools.delivery.inspect_delivery_bag import inspect
+    from tools.p2.audit_bag import digest
+
+    case = p2_manifest["arrival_bag_order"]
+    run = Path(case["run"])
+    for relative, expected in case["sha256"].items():
+        assert digest(run / relative) == expected
+    report = inspect(run)
+    assert report["valid"], report["errors"]
+    first = report["arrivals"][0]
+    assert first["valid"]
+    assert first["from_s"] == pytest.approx(84.336, abs=1e-9)
+    assert first["to_s"] == pytest.approx(85.344, abs=1e-9)
+    assert first["to_s"] - first["from_s"] >= 1.0
+    assert first["samples"] == 85
+    for relative, expected in case["sha256"].items():
+        assert digest(run / relative) == expected
+
+
+@pytest.mark.p2_case("P205.ForecastBagPairing")
+def test_forecast_pairing_respects_recorder_markers():
+    from tools.p2.audit_perception import pairing_diagnostics
+
+    marks = {"RECORDING_START": 20, "RECORDING_END": 28}
+    pending = {18: {"/tracks": None}, 25: {"/predictions": None}, 30: {"/tracks": None}}
+    boundary, failures = pairing_diagnostics(pending, marks, [23, 27])
+    assert boundary == [[18, ["/tracks"]], [30, ["/tracks"]]]
+    assert failures == [["pipeline", 25, "unpaired snapshot inside recording interval"]]
+    del pending[25]
+    assert pairing_diagnostics(pending, marks, [23, 27])[1] == []
+    assert pairing_diagnostics(pending, marks, [10])[1]
+    assert pairing_diagnostics(pending, {}, [23])[1]
+
+
+@pytest.mark.p2_case("P205.FreshSimulationHandover")
+def test_p2_synthetic_handover_waits_for_fresh_query(monkeypatch):
+    from tools.delivery import records
+    from tools.delivery.session import DeliverySession
+
+    common = {"state": "WAIT_HANDOVER", "handover_id": "handover-1",
+              "handover_entry_version": 42, "handover_remaining_ms": 800}
+    stale = {**common, "detail": '{"record":"expired"}'}
+    renewed = {**common, "detail": '{"record":"renewed"}'}
+    decode = lambda value: {
+        "handover_until": 1_000, "arrival_until": 200 if value == "expired" else 265,
+        "stop_until": 270, "arrived": True, "stopped": True,
+    }
+    monkeypatch.setattr(records, "decode_record", decode)
+    session = DeliverySession.__new__(DeliverySession)
+    session.p = {"p2_v1": {}}
+    session.d = {"handover_policy": "synthetic"}
+    events = []
+    session.log = lambda event, data: events.append((event, data))
+
+    def wait(mission, predicate, budget, description):
+        assert mission == "case_m1" and budget == 0.8
+        assert not predicate(stale)
+        assert predicate(renewed)
+        with pytest.raises(RuntimeError, match="identity changed"):
+            predicate({**renewed, "handover_entry_version": 43})
+        events.append(("fresh", mission))
+        return renewed
+
+    def command(operation, mission, budget, **values):
+        assert events[-1] == ("fresh", "case_m1")
+        assert operation == "handover" and mission == "case_m1"
+        assert values == {"handover_id": "handover-1", "handover_entry_version": 42,
+                          "source": "synthetic"}
+        events.append(("sent", mission))
+        return {"code": "CONFIRMED"}
+
+    class Budget:
+        def child(self, remaining):
+            return remaining
+
+    session.wait = wait
+    session.command = command
+    session.handover("case_m1", stale, Budget())
+    assert [event for event, _ in events] == [
+        "P2_HANDOVER_WAIT_FOR_FRESH_PROOF", "fresh", "sent"]

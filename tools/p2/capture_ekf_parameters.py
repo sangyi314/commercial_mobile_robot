@@ -34,17 +34,24 @@ def read_subscriptions(node, namespace, required, allowed, deadline):
         rclpy.spin_once(node, timeout_sec=min(0.05, remaining))
 
 
-def capture(namespace, mode):
+def capture(namespace, mode, lateral=None):
     target = namespace + "/ekf_filter_node"
-    expected = {**EXPECTED, "publish_tf": mode == "replacement"}
+    expected = {**EXPECTED, "publish_tf": False}
+    if lateral is not None:
+        expected.update(odom0_config=[i in (6, 7) for i in range(15)],
+                        dynamic_process_noise_covariance=lateral["dynamic_pose_noise"])
     rclpy.init(args=[])
     node = rclpy.create_node("p201_parameter_capture")
     deadline = time.monotonic() + 8.0
     try:
-        def query(kind, endpoint, request):
-            client = node.create_client(kind, target + "/" + endpoint)
-            if not client.wait_for_service(
-                    timeout_sec=max(0.0, min(3.0, deadline - time.monotonic()))):
+        clients = {
+            "list_parameters": node.create_client(ListParameters, target + "/list_parameters"),
+            "get_parameters": node.create_client(GetParameters, target + "/get_parameters"),
+        }
+
+        def query(endpoint, request):
+            client = clients[endpoint]
+            if not client.wait_for_service(timeout_sec=max(0.0, deadline - time.monotonic())):
                 raise RuntimeError("parameter service not discoverable: " + endpoint)
             future = client.call_async(request)
             rclpy.spin_until_future_complete(
@@ -53,19 +60,20 @@ def capture(namespace, mode):
                 raise RuntimeError("parameter request failed: " + endpoint)
             return future.result()
 
-        declared = sorted(query(ListParameters, "list_parameters",
+        declared = sorted(query("list_parameters",
                                 ListParameters.Request(depth=0)).result.names)
         if not set(expected).issubset(declared):
             raise RuntimeError("incomplete declaration set")
         requested = sorted(expected)
-        replies = query(GetParameters, "get_parameters", GetParameters.Request(names=requested)).values
+        replies = query("get_parameters", GetParameters.Request(names=requested)).values
         if len(replies) != len(requested):
             raise RuntimeError("incomplete parameter response")
         params = {name: parameter_value_to_python(value) for name, value in zip(requested, replies)}
         bad = {name: dict(expected=want, actual=params.get(name)) for name, want in expected.items()
                if params.get(name) != want}
         required = {namespace + "/" + s for s in ("filter_clock", "wheel_odom", "imu_validated")}
-        allowed = required | {namespace + "/set_pose", "/parameter_events", "/tf_static", "/tf"}
+        allowed = required | {"/parameter_events"} | {
+            namespace + "/" + topic for topic in ("set_pose", "filter_tf", "filter_tf_static")}
         # Service discovery can complete before the node has a topic graph entry.
         subs = read_subscriptions(node, namespace, required, allowed,
                                   min(deadline, time.monotonic() + 2.0))
@@ -93,7 +101,9 @@ def main():
         parser.error("expected this trial's shadow or replacement artifact")
     if args.output.exists():
         parser.error("output exists")
-    result = capture("/cmr_p2/" + run.name, profile["mode"])
+    model = json.loads((run / "artifacts/p2-model.json").read_text())
+    lateral = model.get("wheel_lateral_constraint")
+    result = capture("/cmr_p2/" + run.name, profile["mode"], lateral)
     with args.output.open("x") as f:
         json.dump(result, f, indent=2, allow_nan=False)
     return 0 if result["status"] == "PASS" else 1

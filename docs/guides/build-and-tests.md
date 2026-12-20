@@ -12,7 +12,11 @@
 ./scripts/update_compile_commands.sh
 ~~~
 
-脚本使用 ROS 2 Jazzy 和仓库 `src/` 下 colcon 发现的包，复用 `build/editor/` 进行增量构建。构建启用 Mission、Execution 的 ROS 目标，以及 Tracking 的 ament 导出。CMake 导出每个包的真实编译命令，colcon 汇总到 `build/editor/compile_commands.json`。生成的 ROS 消息头位于同一编辑器安装树 `build/editor/install/`。新增 C++ 包、修改目标依赖或消息定义后，重新执行同一条命令。
+脚本加载 Jazzy，限制虚拟机编译并发，运行 `colcon build`，再检查 `src/` 下所有 C++ 源文件是否都有独立编译命令，包括尚未加入 Git 的文件。
+
+仓库根目录的 `colcon_defaults.yaml` 让普通 `colcon build` 仅扫描 `src/`，避开 `evidence/` 中的历史副本。默认串行构建各包，启用 Release、测试、Mission 和 Execution 的 ROS 目标、Tracking 的 ament 导出及编译命令导出。clangd 和 Microsoft C/C++ 共用 `build/compile_commands.json`，生成的消息头来自 `install/cmr_interfaces/include/cmr_interfaces/`。旧的 `build/editor/` 不再参与索引。
+
+新增文件、修改 CMake 依赖或消息后，从根目录重新构建。另指定 `--build-base` 的隔离构建不会刷新这份数据库，显式传入 `--cmake-args` 也会替换默认参数。这些情况下运行上面的脚本即可重新同步。
 
 VS Code Remote SSH 需要打开 Ubuntu 的仓库根目录。若已打开的文件仍显示旧诊断，在命令面板运行 `clangd: Restart language server`。也可以用下列命令检查单个翻译单元：
 

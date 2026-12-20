@@ -39,20 +39,21 @@ TEST(InputAdapter, ImuConvertsOnlyAvailableAngularVelocity)
   EXPECT_FALSE(angular_imu(imu, {0.001, 0.0001, 0.1}, identity));
 }
 
-TEST(InputAdapter, ContextMappingPreservesIdentity)
+TEST(InputAdapter, LateralConstraintRequiresZeroAndRetainsLongitudinalCovariance)
 {
-  cmr::tracking::P2Context context;
-  context.context_id = "context-A";
-  context.clock_epoch = "clock-Z";
-  context.gate_epoch = "gate-Y";
-  context.odom_epoch = "odom-X";
-  context.sequence = 17;
-  const auto message = to_message(context);
-  EXPECT_EQ(message.schema_version, "cmr.p2/1.1");
-  EXPECT_EQ(message.context_id, context.context_id);
-  EXPECT_EQ(message.clock_epoch, context.clock_epoch);
-  EXPECT_EQ(message.gate_epoch, context.gate_epoch);
-  EXPECT_EQ(message.odom_epoch, context.odom_epoch);
-  EXPECT_EQ(message.sequence, 17U);
-  EXPECT_EQ(message.health, cmr_interfaces::msg::P2Context::INVALID);
+  nav_msgs::msg::Odometry odom;
+  odom.header.frame_id = "odom";
+  odom.child_frame_id = "base_footprint";
+  odom.twist.covariance[0] = 0.002;
+  odom.twist.covariance[1] = odom.twist.covariance[6] = 0.001;
+  odom.twist.covariance[7] = 0.003;
+  const auto result = wheel_odom(odom, {0.001, 0.0001, 0.0, 0.00002});
+  ASSERT_TRUE(result);
+  EXPECT_DOUBLE_EQ(result->twist.covariance[0], 0.002);
+  EXPECT_DOUBLE_EQ(result->twist.covariance[7], 0.00002);
+  EXPECT_DOUBLE_EQ(result->twist.covariance[1], 0.0);
+  EXPECT_DOUBLE_EQ(result->twist.covariance[6], 0.0);
+  odom.twist.twist.linear.y = 0.1;
+  EXPECT_FALSE(wheel_odom(odom, {0.001, 0.0001, 0.0, 0.00002}));
+  EXPECT_TRUE(wheel_odom(odom, {0.001, 0.0001, 0.0}));
 }

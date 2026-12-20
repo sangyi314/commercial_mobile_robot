@@ -75,6 +75,13 @@ class DeliverySession:
    returned=self.wait(id,lambda x:x['handed_over'] or x['state'] in ['FAILED','PAUSED','CANCELED'],budget,'human handover')
    if not returned['handed_over'] or returned['handover_source']!='human':raise RuntimeError('required human handover not obtained')
   else:
+   if 'p2_v1' in self.p:
+    from tools.p2.runner_profile import handover_evidence_fresh
+    expected=(q['handover_id'],q['handover_entry_version'])
+    if not handover_evidence_fresh(q,expected):
+     self.log('P2_HANDOVER_WAIT_FOR_FRESH_PROOF',{'mission_id':id,'handover_id':expected[0]})
+     q=self.wait(id,lambda reply:handover_evidence_fresh(reply,expected),
+                 budget.child(q['handover_remaining_ms']/1000),'fresh stop and arrival evidence')
    r=self.command('handover',id,budget,handover_id=q['handover_id'],handover_entry_version=q['handover_entry_version'],source='synthetic')
    if r['code']!='CONFIRMED':raise RuntimeError('handover rejected '+str(r))
  def execute(self,work):

@@ -10,6 +10,9 @@ import xml.etree.ElementTree as ET
 
 import yaml
 
+P2_SCHEMA = "cmr.p2/2.0"
+TB3_URDF = Path("/opt/ros/jazzy/share/nav2_minimal_tb3_sim/urdf/turtlebot3_waffle.urdf")
+
 from tools.runner.runner_core import atomic_write_new, digest, strict_json
 from tools.p2.provenance import source_fingerprint
 
@@ -27,11 +30,7 @@ def apply(profile, profile_path, spec_path, identity):
     spec = strict_json(Path(spec_path).read_text())
     fields = {"schema", "run_id", "p1_profile_sha256", "mode", "hold_sim_seconds", "maneuver",
               "model", "qualification"}
-    if "fault_test" in spec:
-        fields.add("fault_test")
-        if spec["fault_test"] not in ("P201.TFOwnership", "P201.FaultTime") or spec["mode"] != "shadow":
-            raise ValueError("fault test requires the explicit shadow profile")
-    if set(spec) != fields or spec["schema"] != "cmr.p2/1.1" or spec["run_id"] != identity:
+    if set(spec) - {"perception", "scene"} != fields or spec["schema"] != P2_SCHEMA or spec["run_id"] != identity:
         raise ValueError("P2 run profile schema or identity mismatch")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,70}", identity):
         raise ValueError("P2 run identifier invalid for Gate")
@@ -41,7 +40,7 @@ def apply(profile, profile_path, spec_path, identity):
     if mode not in ("calibration", "shadow", "replacement"):
         raise ValueError("P2 unknown estimation mode")
     hold = spec["hold_sim_seconds"]
-    if type(hold) is not int or hold not in (0, 60, 600):
+    if type(hold) is not int or hold not in (0, 60, 330, 600, 1800):
         raise ValueError("P2 unexpected hold duration")
     if spec["maneuver"] not in ("delivery", "stationary", "straight", "rotate_left", "rotate_right"):
         raise ValueError("P2 unknown maneuver")
@@ -55,34 +54,83 @@ def apply(profile, profile_path, spec_path, identity):
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         if (qualification.get("code_sha256") != source_fingerprint() or
                 qualification.get("model") != spec["model"] or
-                qualification["head"] != head or qualification["schema"] != "cmr.p2/1.1" or
-                verified_file(qualification["shadow"]).name != "shadow-result.json" or
-                verified_file(qualification["p1_regression"]).name != "p1-regression-result.json"):
+                qualification["head"] != head or qualification["schema"] != P2_SCHEMA or
+                qualification.get("scope") != "GAZEBO_TAKEOVER_SMOKE"):
             raise ValueError("P2 replacement requires identified shadow and P1 regression evidence")
-        for field in ("shadow", "p1_regression"):
+        for field, case in (("shadow", "P201.ShadowSmoke"), ("p1_regression", "P201.TakeoverP1")):
             report = strict_json(verified_file(qualification[field]).read_text())
-            if (report.get("status") != "PASS" or report.get("head") != qualification["head"] or
-                    report.get("code_sha256") != qualification["code_sha256"]):
+            if (report.get("status") != "PASS" or report.get("case") != case or
+                    report.get("head") != head or report.get("code_sha256") != qualification["code_sha256"] or
+                    (field == "shadow" and (report.get("estimation_mode") != "shadow" or
+                    report.get("model") != spec["model"]))):
                 raise ValueError(f"P2 replacement prerequisite has not passed: {field}")
         original = yaml.safe_load(Path(profile["execution_v1"]["bridge"]).read_text())
         profile["p2_bridge"] = replacement_bridge(original)
     elif spec["qualification"] is not None:
         raise ValueError("qualification applies only to replacement")
+    perception = spec.get("perception")
+    if "perception" in spec:
+        if mode == "calibration" or not isinstance(perception, dict) or set(perception) - {
+                "instantaneous_scan", "map_from_odom"} or type(perception.get("instantaneous_scan")) is not bool:
+            raise ValueError("invalid P2 perception profile")
+        alignment = perception.get("map_from_odom", [])
+        if (not isinstance(alignment, list) or len(alignment) not in (0, 3) or
+                any(type(v) not in (int, float) or not math.isfinite(v) for v in alignment)):
+            raise ValueError("P2 map alignment requires qualified x, y and yaw")
+    scene = spec.get("scene")
+    if "scene" in spec:
+        from tools.p2.pipeline_scene import KINDS
+        if not isinstance(scene, dict) or not perception or mode != "shadow" or spec["maneuver"] != "stationary":
+            raise ValueError("scene requires the stationary Shadow pipeline")
+        if scene.get("kind") == "dataset":
+            from tools.p2.prediction_dataset import FAMILIES, load_design
+            if set(scene) != {"kind", "family", "plan"} or scene["family"] not in FAMILIES[1:] or hold != 330:
+                raise ValueError("invalid acquisition scene")
+            load_design(verified_file(scene["plan"]))
+        elif (set(scene) != {"kind", "seed"} or scene["kind"] not in KINDS
+              or type(scene["seed"]) is not int or not 0 <= scene["seed"] < 2**32 or hold != 60):
+            raise ValueError("invalid integration scene")
+    elif hold == 330:
+        raise ValueError("330-second hold requires frozen dataset groups")
+    if hold == 1800 and (mode != "shadow" or spec["maneuver"] != "stationary" or not perception):
+        raise ValueError("extended hold requires the stationary shadow pipeline")
     namespace = f"/cmr_p2/{identity}"
-    if spec.get("fault_test"):
-        profile["recording"]["topics"] += [
-            namespace + "/fault_input/" + name
-            for name in ("scan", "odom", "imu", "clock", "tf", "tf_static")]
     profile["recording"]["topics"] += ["/imu", "/joint_states"]
     if mode != "calibration":
         profile["recording"]["topics"] += [
-            f"{namespace}/{suffix}" for suffix in ("context", "wheel_odom", "imu_validated",
+            f"{namespace}/{suffix}" for suffix in ("wheel_odom", "imu_validated",
                                                    "odometry/filtered", "filter_output_internal")]
+    if perception:
+        profile["recording"]["topics"] += [f"{namespace}/{topic}" for topic in
+                                             ("detections", "tracks", "predictions", "filter_clock")]
+        if perception.get("map_from_odom") and "/map" not in profile["recording"]["topics"]:
+            profile["recording"]["topics"].append("/map")
     if hold:
         profile["budgets"]["work"] += 2 * hold
+    if hold >= 330:
+        # A closed MCAP audit scans the whole record. This budget is only for
+        # post-shutdown inspection, outside all Gate and task timing.
+        profile["budgets"]["finalize"] += hold // 4
     profile["environment"]["CMR_P2_INDEX_STOP_OBSERVATIONS"] = "1"
     profile["p2_v1"] = spec
     return profile
+
+
+
+def handover_evidence_fresh(reply, expected):
+    """Read the P1 lease times in a simulation query before issuing handover."""
+    if reply["state"] != "WAIT_HANDOVER":
+        return False
+    if (reply["handover_id"], reply["handover_entry_version"]) != expected:
+        raise RuntimeError("handover identity changed after the independent stop proof")
+    remaining = reply["handover_remaining_ms"]
+    if remaining <= 0:
+        return False
+    from tools.delivery.records import decode_record
+    record = decode_record(json.loads(reply["detail"])["record"])
+    now = record["handover_until"] - remaining
+    return record["stopped"] and record["arrived"] and now < min(
+        record["stop_until"], record["arrival_until"])
 
 
 def replacement_bridge(bridge):
@@ -126,33 +174,59 @@ def mount_imu(robot_bytes, urdf_bytes):
     return ET.tostring(robot, encoding="utf-8", xml_declaration=True), ET.tostring(sensor)
 
 
-def robot_snapshot(path):
-    urdf = Path("/opt/ros/jazzy/share/nav2_minimal_tb3_sim/urdf/turtlebot3_waffle.urdf")
-    robot, sensor = mount_imu(Path(path).read_bytes(), urdf.read_bytes())
+def robot_snapshot(path, wheel_hz=100):
+    robot, sensor = mount_imu(Path(path).read_bytes(), TB3_URDF.read_bytes())
     tree = ET.fromstring(robot)
     frequency = tree.find(".//plugin[@name='gz::sim::systems::DiffDrive']/odom_publish_frequency")
     if frequency is None or frequency.text != "30":
         raise ValueError("unexpected original DiffDrive publishing rate")
-    # The 20 ms exact-time TF wait cannot cover a 36 ms odom publication gap.
-    # Increase only the P2 derived source rate; retain wheel feedback integration.
-    frequency.text = "100"
-    return ET.tostring(tree, encoding="utf-8", xml_declaration=True), sensor + b"|wheel-odom-hz=100"
+    # Keep the calibrated wheel sample rate and the shadow TF cadence used by downstream consumers.
+    frequency.text = str(wheel_hz)
+    return ET.tostring(tree, encoding="utf-8", xml_declaration=True), sensor + f"|wheel-odom-hz={wheel_hz}".encode()
+
+
+def verify_lateral_calibration(robot, model, constraint, wheel_hz):
+    (plugin,) = ET.fromstring(robot).findall(".//plugin[@name='gz::sim::systems::DiffDrive']")
+    command = plugin.find("topic")
+    if command is None or not re.fullmatch(r"/cmr_execution/[a-z][a-z0-9_]{1,70}/drive", command.text or ""):
+        raise ValueError("calibration expects the delegated DiffDrive command route")
+    command.text = "/cmr_execution/IDENTITY/drive"
+    wheel_hash = sha256(ET.canonicalize(ET.tostring(plugin), strip_text=True).encode()).hexdigest()
+    report = strict_json(verified_file(constraint["qualification"]).read_text())
+    variance = constraint.get("variance_m2_s2")
+    if (model["source_level"] != "E2_SIM_SENSOR" or
+            constraint.get("kind") != "SIM_DIFF_DRIVE_ZERO_VY" or
+            type(constraint.get("dynamic_pose_noise")) is not bool or
+            type(variance) not in (int, float) or not math.isfinite(variance) or variance <= 0 or
+            constraint["wheel_source_sha256"] != wheel_hash or report["wheel_source_sha256"] != wheel_hash or
+            report["variance_m2_s2"] != variance or report["source_level"] != "E2_RECORDED_SIM_SENSOR" or
+            report.get("wheel_odom_publish_frequency_hz", 334) != wheel_hz or
+            report["heldout_peaks_covered"] is not True or not report["development"] or not report["holdout"]):
+        raise ValueError("lateral observation requires source-matched independent slip calibration")
 
 
 def snapshot(run, profile):
     spec = profile["p2_v1"]
-    robot, sensor = robot_snapshot(profile["files"]["robot"]["path"])
+    model = verified_file(spec["model"]).read_bytes() if spec["model"] else None
+    calibration = strict_json(model.decode()) if model else {}
+    lateral = calibration.get("wheel_lateral_constraint")
+    # Historical lateral reports are bound to 334 Hz. New reports bind an explicit rate.
+    wheel_hz = calibration.get("wheel_odom_publish_frequency_hz", 334 if lateral is not None else 100)
+    if type(wheel_hz) is not int or wheel_hz not in (100, 334):
+        raise ValueError("unsupported calibrated wheel source rate")
+    robot, sensor = robot_snapshot(profile["files"]["robot"]["path"], wheel_hz)
+    if lateral is not None:
+        verify_lateral_calibration(robot, calibration, lateral, wheel_hz)
     atomic_write_new(run / "artifacts/robot.sdf", robot)
     sensor_hash = sha256(sensor).hexdigest()
     atomic_write_new(run / "artifacts/p2-imu-source.json", json.dumps({
         "sensor_sha256": sensor_hash,
         "original_robot_sha256": profile["files"]["robot"]["sha256"],
         "mount_link": "base_link", "published_frame": "imu_link",
-        "wheel_odom_publish_frequency_hz": 100, "original_frequency_hz": 30,
+        "wheel_odom_publish_frequency_hz": wheel_hz, "original_frequency_hz": 30,
     }).encode())
-    if spec["model"]:
-        model = verified_file(spec["model"]).read_bytes()
-        calibration = strict_json(model.decode())
+    if model:
+        atomic_write_new(run / "artifacts/p2-mount.urdf", TB3_URDF.read_bytes())
         if calibration.get("sensor_sha256") != sensor_hash or calibration.get("qualification") != "PASS":
             raise ValueError("P2 covariance model does not qualify this IMU source")
         atomic_write_new(run / "artifacts/p2-model.json", model)
@@ -193,17 +267,24 @@ def configure_motion(run, profile, catalog, nav_config):
 
 
 def start_estimation(supervisor, run, profile, env, root):
+    perception = profile["p2_v1"].get("perception")
+    arguments = []
+    launch = "p2_estimation.launch.py"
+    if perception:
+        launch = "p2_system.launch.py"
+        arguments = ["instantaneous_scan:=" + str(perception["instantaneous_scan"]).lower(),
+                     "map_from_odom:=" + json.dumps(perception.get("map_from_odom", [])),
+                     "prediction_report:=" + str(run / "runtime/p2-prediction-probe.jsonl")]
     return supervisor.spawn("p2-estimation", [
-        "ros2", "launch", "--noninteractive", "cmr_tracking_ros", "p2_estimation.launch.py",
-        "run_id:=" + run.name, "mode:=" + profile["p2_v1"]["mode"], "use_sim_time:=true",
+        "ros2", "launch", "--noninteractive", "cmr_tracking_ros", launch,
+        "run_id:=" + run.name, "mode:=" + profile["p2_v1"]["mode"],
         "model_file:=" + str(run / "artifacts/p2-model.json"),
-        "map_version:=" + profile["files"]["map_image"]["sha256"],
         "trace_path:=" + str(run / "runtime/p2-input-time.csv"),
         "runner_artifacts:=" + str(run / "artifacts"),
-    ] + (["fault_test:=" + profile["p2_v1"]["fault_test"]] if "fault_test" in profile["p2_v1"] else []), env, root)
+    ] + arguments, env, root)
 
 
-def observe_hold(seconds, run, link, gaz, budget):
+def observe_hold(seconds, run, link, gaz, budget, scene=None, fixture=None):
     """Allow physics to advance with no Mission submit and an untouched Gate."""
     if not seconds:
         return
@@ -212,24 +293,51 @@ def observe_hold(seconds, run, link, gaz, budget):
                      for k in ("sec", "nsec"))
         return int(sec) * 1_000_000_000 + int(nsec)
 
+    dataset = None
+    if scene:
+        from tools.p2.pipeline_scene import PARKED, positions
+        place, drain = fixture
+        if scene["kind"] == "dataset":
+            from tools.p2.prediction_dataset import load_design, trajectory
+            from tools.p2.pipeline_scene import dataset_positions
+            design = load_design(verified_file(scene["plan"]))
+            dataset = [(g, trajectory(g)) for g in design["groups"] if g["family"] == scene["family"]]
+            place(PARKED)
+        else:
+            place(positions(scene["kind"], 0.0, scene["seed"]))
     before = sim_now()
     wall = time.monotonic()
+    next_update = before
     atomic_write_new(run / "runtime/p2-hold-start.json",
                      json.dumps({"start_ns": before, "steady": wall}).encode())
     link.rpc("mark", {"name": "P2_HOLD_START"}, budget.child(3))
     while sim_now() - before < seconds * 1_000_000_000:
         budget.require()
         link.pump()
+        if scene:
+            drain()
+            now = sim_now()
+            if scene["kind"] != "static" and now >= next_update:
+                elapsed = (now - before) / 1e9
+                if dataset:
+                    sequence, offset = divmod(elapsed, 33.)
+                    if int(sequence) >= len(dataset):
+                        break
+                    group, parameters = dataset[int(sequence)]
+                    place(PARKED if offset < 3. else dataset_positions(group, parameters, offset - 3.))
+                else:
+                    place(positions(scene["kind"], elapsed, scene["seed"]))
+                next_update = now + 55_000_000
+    if scene:
+        place(PARKED)
+    if dataset:
+        atomic_write_new(run / "runtime/p2-dataset-windows.json", json.dumps([
+            {**g, "start_ns": before + (i * 33 + 3) * 1_000_000_000,
+             "end_ns": before + (i + 1) * 33 * 1_000_000_000}
+            for i, (g, _) in enumerate(dataset)
+        ], indent=2).encode())
     link.rpc("mark", {"name": "P2_HOLD_END"}, budget.child(3))
     atomic_write_new(run / "runtime/p2-hold.json", json.dumps({
         "start_ns": before, "end_ns": sim_now(), "steady_seconds": time.monotonic() - wall,
-        "mission_submit_during_hold": False,
+        "mission_submit_during_hold": False, "scene": scene,
     }).encode())
-
-
-def start_fault_proxy(supervisor, run, profile, env, root):
-    import sys
-    return supervisor.spawn("p2-fault-proxy", [
-        sys.executable, "-B", str(root / "tools/p2/fault_proxy.py"),
-        "--run", str(run), "--case", profile["p2_v1"]["fault_test"],
-    ], env, root)

@@ -1,4 +1,3 @@
-#include "cmr_tracking/context.hpp"
 #include "cmr_tracking/covariance.hpp"
 #include "cmr_tracking/time_contract.hpp"
 
@@ -13,53 +12,20 @@ using namespace cmr::tracking;
 
 TEST(P201, TimeBoundary)
 {
-  for (const auto * epoch : {"simulation/1", "offline/1"}) {
-    StampInput input{700'000'000, 1'000'000'000, epoch, epoch, {}, {}, true};
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::accepted);
-    input.stamp = 699'999'999;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::stale);
-    input.stamp = 1'020'000'000;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::pending);
-    ++input.stamp;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::future);
-    input.stamp = 1'030'000'000;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::future);
-    input.sample_epoch = "old/0";
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::different_epoch);
-    input.sample_epoch = epoch;
-    input.previous_now = input.now + 1;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::clock_reset);
-    input.previous_now.reset();
-    input.stamp = input.now;
-    input.previous_stamp = input.stamp;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::duplicate);
-    --input.stamp;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::out_of_order);
-    input.clock_initialized = false;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::uninitialized);
-    input.clock_initialized = true;
-    input.stamp = -1;
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::invalid);
-    input.previous_stamp.reset();
-    input.stamp = std::numeric_limits<Nanoseconds>::max();
-    EXPECT_EQ(validate_stamp(input, scan_max_age_ns), StampStatus::future);
+  constexpr Nanoseconds now = 1'000'000'000;
+  for (const auto age : {odom_max_age_ns, imu_max_age_ns}) {
+    EXPECT_EQ(classify_measurement_stamp(now - age, now, {}, age), StampStatus::accepted);
+    EXPECT_EQ(classify_measurement_stamp(now - age - 1, now, {}, age), StampStatus::stale);
+    EXPECT_EQ(classify_measurement_stamp(now + future_tolerance_ns, now, {}, age),
+      StampStatus::pending);
+    EXPECT_EQ(classify_measurement_stamp(now + future_tolerance_ns + 1, now, {}, age),
+      StampStatus::future);
+    EXPECT_EQ(classify_measurement_stamp(now, now, now, age), StampStatus::duplicate);
+    EXPECT_EQ(classify_measurement_stamp(now - 1, now, now, age), StampStatus::out_of_order);
+    EXPECT_EQ(classify_measurement_stamp(-1, now, {}, age), StampStatus::invalid);
+    EXPECT_EQ(classify_measurement_stamp(std::numeric_limits<Nanoseconds>::max(), now, {}, age),
+      StampStatus::future);
   }
-  const auto max = std::numeric_limits<Nanoseconds>::max();
-  EXPECT_EQ(checked_add(max - 1, 1), max);
-  EXPECT_FALSE(checked_add(max, 1));
-  EXPECT_FALSE(checked_add(0, -1));
-  EXPECT_TRUE(before_deadline(9, 10));
-  EXPECT_FALSE(before_deadline(10, 10));
-  ScanRecovery recovery;
-  for (int i = 0; i < 9; ++i) {
-    recovery.accept_scan(i * 200'000'000LL);
-  }
-  EXPECT_FALSE(recovery.ready(recovery_window_ns));
-  recovery.accept_scan(1'800'000'000LL);
-  EXPECT_FALSE(recovery.ready(recovery_window_ns - 1));
-  EXPECT_TRUE(recovery.ready(recovery_window_ns));
-  recovery.reset();
-  EXPECT_FALSE(recovery.ready(recovery_window_ns));
 }
 
 TEST(P201, CovarianceAvailability)
@@ -109,8 +75,7 @@ TEST(P201, RandomTimestamp)
     std::optional<Nanoseconds> last;
     for (int event = 0; event < 1000; ++event) {
       const auto stamp = origin + static_cast<Nanoseconds>(rng() % 1000);
-      const auto result = validate_stamp(
-        {stamp, origin + 1000, "source/1", "source/1", last, {}, true}, scan_max_age_ns);
+      const auto result = classify_measurement_stamp(stamp, origin + 1000, last, odom_max_age_ns);
       StampStatus expected = StampStatus::accepted;
       if (!oracle.empty() && stamp <= *oracle.rbegin()) {
         expected = stamp == *oracle.rbegin() ? StampStatus::duplicate : StampStatus::out_of_order;

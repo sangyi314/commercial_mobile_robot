@@ -1,0 +1,618 @@
+{
+  "schema": "cmr.p2.prediction-acquisition/1",
+  "duration_s": 30,
+  "window_s": 33,
+  "split_counts": {
+    "development": 36,
+    "calibration": 12,
+    "test": 12
+  },
+  "pressure_targets": [
+    1,
+    3,
+    6,
+    10
+  ],
+  "groups": [
+    {
+      "id": "static_ego-01",
+      "family": "static_ego",
+      "split": "development",
+      "seed": 204000,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-02",
+      "family": "static_ego",
+      "split": "development",
+      "seed": 204001,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-03",
+      "family": "static_ego",
+      "split": "development",
+      "seed": 204002,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-04",
+      "family": "static_ego",
+      "split": "development",
+      "seed": 204003,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-05",
+      "family": "static_ego",
+      "split": "development",
+      "seed": 204004,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-06",
+      "family": "static_ego",
+      "split": "development",
+      "seed": 204005,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-07",
+      "family": "static_ego",
+      "split": "calibration",
+      "seed": 204006,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-08",
+      "family": "static_ego",
+      "split": "calibration",
+      "seed": 204007,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-09",
+      "family": "static_ego",
+      "split": "test",
+      "seed": 204008,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "static_ego-10",
+      "family": "static_ego",
+      "split": "test",
+      "seed": 204009,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-01",
+      "family": "crossing",
+      "split": "development",
+      "seed": 204100,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-02",
+      "family": "crossing",
+      "split": "development",
+      "seed": 204101,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-03",
+      "family": "crossing",
+      "split": "development",
+      "seed": 204102,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-04",
+      "family": "crossing",
+      "split": "development",
+      "seed": 204103,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-05",
+      "family": "crossing",
+      "split": "development",
+      "seed": 204104,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-06",
+      "family": "crossing",
+      "split": "development",
+      "seed": 204105,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-07",
+      "family": "crossing",
+      "split": "calibration",
+      "seed": 204106,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-08",
+      "family": "crossing",
+      "split": "calibration",
+      "seed": 204107,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-09",
+      "family": "crossing",
+      "split": "test",
+      "seed": 204108,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "crossing-10",
+      "family": "crossing",
+      "split": "test",
+      "seed": 204109,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-01",
+      "family": "head_on",
+      "split": "development",
+      "seed": 204200,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-02",
+      "family": "head_on",
+      "split": "development",
+      "seed": 204201,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-03",
+      "family": "head_on",
+      "split": "development",
+      "seed": 204202,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-04",
+      "family": "head_on",
+      "split": "development",
+      "seed": 204203,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-05",
+      "family": "head_on",
+      "split": "development",
+      "seed": 204204,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-06",
+      "family": "head_on",
+      "split": "development",
+      "seed": 204205,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-07",
+      "family": "head_on",
+      "split": "calibration",
+      "seed": 204206,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-08",
+      "family": "head_on",
+      "split": "calibration",
+      "seed": 204207,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-09",
+      "family": "head_on",
+      "split": "test",
+      "seed": 204208,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "head_on-10",
+      "family": "head_on",
+      "split": "test",
+      "seed": 204209,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-01",
+      "family": "occlusion",
+      "split": "development",
+      "seed": 204300,
+      "occlusion_ms": 200,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-02",
+      "family": "occlusion",
+      "split": "development",
+      "seed": 204301,
+      "occlusion_ms": 500,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-03",
+      "family": "occlusion",
+      "split": "development",
+      "seed": 204302,
+      "occlusion_ms": 1000,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-04",
+      "family": "occlusion",
+      "split": "development",
+      "seed": 204303,
+      "occlusion_ms": 2000,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-05",
+      "family": "occlusion",
+      "split": "development",
+      "seed": 204304,
+      "occlusion_ms": 200,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-06",
+      "family": "occlusion",
+      "split": "development",
+      "seed": 204305,
+      "occlusion_ms": 500,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-07",
+      "family": "occlusion",
+      "split": "calibration",
+      "seed": 204306,
+      "occlusion_ms": 1000,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-08",
+      "family": "occlusion",
+      "split": "calibration",
+      "seed": 204307,
+      "occlusion_ms": 2000,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-09",
+      "family": "occlusion",
+      "split": "test",
+      "seed": 204308,
+      "occlusion_ms": 200,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "occlusion-10",
+      "family": "occlusion",
+      "split": "test",
+      "seed": 204309,
+      "occlusion_ms": 500,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-01",
+      "family": "sharp_turn",
+      "split": "development",
+      "seed": 204400,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-02",
+      "family": "sharp_turn",
+      "split": "development",
+      "seed": 204401,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-03",
+      "family": "sharp_turn",
+      "split": "development",
+      "seed": 204402,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-04",
+      "family": "sharp_turn",
+      "split": "development",
+      "seed": 204403,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-05",
+      "family": "sharp_turn",
+      "split": "development",
+      "seed": 204404,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-06",
+      "family": "sharp_turn",
+      "split": "development",
+      "seed": 204405,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-07",
+      "family": "sharp_turn",
+      "split": "calibration",
+      "seed": 204406,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-08",
+      "family": "sharp_turn",
+      "split": "calibration",
+      "seed": 204407,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-09",
+      "family": "sharp_turn",
+      "split": "test",
+      "seed": 204408,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "sharp_turn-10",
+      "family": "sharp_turn",
+      "split": "test",
+      "seed": 204409,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-01",
+      "family": "stop_go",
+      "split": "development",
+      "seed": 204500,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-02",
+      "family": "stop_go",
+      "split": "development",
+      "seed": 204501,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-03",
+      "family": "stop_go",
+      "split": "development",
+      "seed": 204502,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-04",
+      "family": "stop_go",
+      "split": "development",
+      "seed": 204503,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-05",
+      "family": "stop_go",
+      "split": "development",
+      "seed": 204504,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-06",
+      "family": "stop_go",
+      "split": "development",
+      "seed": 204505,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-07",
+      "family": "stop_go",
+      "split": "calibration",
+      "seed": 204506,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-08",
+      "family": "stop_go",
+      "split": "calibration",
+      "seed": 204507,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-09",
+      "family": "stop_go",
+      "split": "test",
+      "seed": 204508,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    },
+    {
+      "id": "stop_go-10",
+      "family": "stop_go",
+      "split": "test",
+      "seed": 204509,
+      "occlusion_ms": null,
+      "raw_scan": null,
+      "independent_truth": null,
+      "status": "PLANNED"
+    }
+  ]
+}

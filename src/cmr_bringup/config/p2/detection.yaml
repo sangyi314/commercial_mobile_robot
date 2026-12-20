@@ -1,0 +1,7 @@
+/**:
+  ros__parameters:
+    # TurtleBot3 Gazebo lidar model. SI units of metres and radians.
+    range_sigma: 0.010
+    angle_sigma: 0.00505
+    occlusion_sigma: 0.080
+    floor_sigma: 0.030

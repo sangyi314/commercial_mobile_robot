@@ -6,15 +6,15 @@
         "limitSymbolsToIncludedHeaders": false
       },
       "includePath": [
-        "/home/robot/commercial_mobile_robot/install/cmr_core/include/**",
+        "${workspaceFolder}/src/*/include",
+        "${workspaceFolder}/install/cmr_interfaces/include/cmr_interfaces",
         "/opt/ros/jazzy/include/**",
-        "/home/robot/commercial_mobile_robot/src/cmr_core/include/**",
-        "/usr/include/**"
+        "/usr/include/eigen3"
       ],
       "name": "ros2",
-      "compileCommands": ["${workspaceFolder}/build/editor/compile_commands.json"],
-      "intelliSenseMode": "gcc-arm64",
-      "compilerPath": "/usr/bin/gcc",
+      "compileCommands": ["${workspaceFolder}/build/compile_commands.json"],
+      "intelliSenseMode": "linux-gcc-arm64",
+      "compilerPath": "/usr/bin/g++",
       "cStandard": "gnu11",
       "cppStandard": "c++17"
     }

@@ -50,7 +50,7 @@ def reference(run):
 def signals(run):
     prefix = f"/cmr_p2/{run.name}"
     topics = ("/odom", "/imu", "/cmr_experiment/events", f"{prefix}/odometry/filtered",
-              f"{prefix}/filter_output_internal", f"{prefix}/context")
+              f"{prefix}/filter_output_internal")
     reader = open_reader(run / "bag")
     reader.set_filter(rosbag2_py.StorageFilter(topics=list(topics)))
     types = {entry.name: get_message(entry.type)
@@ -62,8 +62,6 @@ def signals(run):
         if topic == "/cmr_experiment/events":
             event = json.loads(msg.data)
             series[topic].append((bag_time, event))
-        elif topic.endswith("/context"):
-            series[topic].append((bag_time, msg.health, msg.reason, msg.clock_epoch))
         else:
             stamp = stamp_ns(msg.header.stamp)
             if topic == "/imu":
@@ -170,7 +168,6 @@ def compare(run, output, case):
     data = signals(run)
     namespace = f"/cmr_p2/{run.name}"
     filtered = f"{namespace}/odometry/filtered"
-    contexts = data[f"{namespace}/context"]
     runner = json.loads((run / "runtime/runner-exit.json").read_text())
     hold_file = run / "runtime/p2-hold.json"
     hold = json.loads(hold_file.read_text()) if hold_file.exists() else None
@@ -230,6 +227,7 @@ def compare(run, output, case):
                 "truth_target_error_m": float(np.linalg.norm(truth[-1, :2] - target[:2])),
                 "truth_target_error_rad": abs(math.remainder(truth[-1, 2] - target[2], 2 * math.pi)),
                 "start_gap_ns": start_gap, "end_gap_ns": end_gap,
+                "max_sample_gap_ns": int(np.diff(stamps[keep]).max()),
             }
             if case == "P201.Static":
                 entry["within_limits"] = (entry["max_displacement_m"] <= 0.03 and
@@ -248,21 +246,17 @@ def compare(run, output, case):
     report = {"case": case, "runner_exit": runner["exit"], "hold": hold,
               "gt_kind": "Gazebo transport independent model pose",
               "gt_sha256": digest(run / "runtime/p0-08-gazebo.jsonl"),
-              "start_ns": start, "end_ns": end, "comparison": comparisons,
-              "context_ok": sum(row[1] == 0 for row in contexts), "context_count": len(contexts),
-              "context_reasons": sorted({row[2] for row in contexts})}
+              "start_ns": start, "end_ns": end, "comparison": comparisons}
     result = comparisons[filtered]
+    accepted = np.asarray([row[0] for row in data[filtered] if start <= row[0] <= end], dtype=np.int64)
+    continuous = len(accepted) > 1 and bool(np.all((np.diff(accepted) > 0) &
+                                                  (np.diff(accepted) <= 300_000_000)))
+    report["output_continuous"] = continuous
     if case == "P201.Resource":
         from resource_report import resource_report
         report["resources"] = resource_report(run, hold)
         result["within_limits"] = report["resources"]["status"] == "PASS"
-    if hold:
-        window_contexts = [row for row in contexts if start <= row[0] <= end]
-        report["window_context_count"] = len(window_contexts)
-        report["window_invalid_contexts"] = sum(row[1] != 0 for row in window_contexts)
-        report["window_health_pass"] = bool(window_contexts) and not report["window_invalid_contexts"]
-        result["within_limits"] = result.get("within_limits", False) and report["window_health_pass"]
-    report["status"] = "PASS" if runner["exit"] == 0 and report["context_ok"] and (
+    report["status"] = "PASS" if runner["exit"] == 0 and continuous and (
         result.get("within_limits", result["status"] == "OBSERVED")) else "FAIL"
     if result["status"] == "BLOCKED":
         report["status"] = "BLOCKED"
